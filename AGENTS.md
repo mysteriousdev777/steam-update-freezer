@@ -4,7 +4,7 @@ Operational guide for agents/tools/humans working in this repo. Keep it lean and
 current. The *why* behind these choices lives in `docs/DECISIONS.md` (local, not
 committed); this file is the self-contained *how*.
 
-**Project:** Steam Version Freezer — a Windows desktop utility that "freezes" a game's
+**Project:** Steam Version Freezer — a Windows (and Linux) desktop utility that "freezes" a game's
 installed version in Steam (blocks updates while keeping the game launchable and Steam
 online) by editing the game's `appmanifest_<APPID>.acf` to match the current public
 build/manifests, then marking it read-only.
@@ -46,9 +46,10 @@ Gotchas:
   a **draft** release to `mysteriousdev777/steam-update-freezer` — visible only to collaborators until
   the maintainer hits *Publish release*. Auth: fine-grained PAT (**Contents: Read and write**) as
   `GITHUB_TOKEN` in `.env` (see `.env.example`). Tag is `v<version>` from `package.json` — bump it
-  before each publish or the tag collides. `hooks.postMake` filters uploads to `.exe` only (no
+  before each publish or the tag collides. `hooks.postMake` filters uploads to `.exe` and `.zip` (no
   `autoUpdater` shipped, so Squirrel's `.nupkg`/`RELEASES` build locally but aren't published); the
-  installer name carries the version (`SteamUpdateFreezer-Setup-<version>.exe`).
+  installer name carries the version (`SteamUpdateFreezer-Setup-<version>.exe`). `make` builds for
+  the host OS only: run it on Windows for the `.exe`, on Linux for the `.zip`.
 - **No elevation is requested** (dev or prod): Electron runs `asInvoker` (no execution-level
   manifest in `forge.config.ts`) — no UAC prompt. Writes to Steam files normally just work, as
   Steam's install folder is user-writable (it self-updates without admin). On `EPERM`/`EACCES`
@@ -111,8 +112,8 @@ src/
       freezer.ts        #   freeze (snapshot+lock), manifest rewrite, unfreeze restore (atomic writes, backup, Steam-closed guard)
       steamApi.ts       #   public buildid + depot manifests from api.steamcmd.net
       steamLibraries.ts #   list installed games across all Steam libraries (registry + libraryfolders.vdf)
-      steamPath.ts      #   Steam install root from the registry (SteamPath, reg query); base for steamapps
-      steamWatch.ts     #   is Steam running? (tasklist) — write guard
+      steamPath.ts      #   Steam install root: registry (SteamPath, reg query) on Windows, known dirs on Linux; base for steamapps
+      steamWatch.ts     #   is Steam running? (tasklist on Windows, pgrep on Linux) — write guard
       vdf.ts            #   vendored Valve VDF parse/stringify (lossless: values stay raw strings)
   preload/
     index.ts            # thin contextBridge -> ipcRenderer.invoke bridge

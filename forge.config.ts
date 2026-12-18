@@ -29,7 +29,8 @@ const config: ForgeConfig = {
       iconUrl:
         'https://raw.githubusercontent.com/mysteriousdev777/steam-update-freezer/HEAD/assets/favicon.ico',
     }),
-    new MakerZIP({}, ['darwin']),
+    // Linux (incl. Bazzite/SteamOS): a plain zip, no extra system tools (dpkg/rpmbuild) needed.
+    new MakerZIP({}, ['darwin', 'linux']),
   ],
   publishers: [
     new PublisherGithub({
@@ -44,12 +45,12 @@ const config: ForgeConfig = {
     }),
   ],
   hooks: {
-    // Publish only the installer: drop Squirrel's auto-update artifacts (.nupkg / RELEASES)
-    // from the results the publisher uploads. We ship no autoUpdater, so they're dead weight.
+    // Publish only the installer (.exe) and the Linux/macOS zip: drop Squirrel's auto-update
+    // artifacts (.nupkg / RELEASES). We ship no autoUpdater, so they're dead weight.
     // Files stay on disk in out/make/ — this only trims what gets published.
     postMake: async (_config, makeResults) => {
       for (const result of makeResults) {
-        result.artifacts = result.artifacts.filter(file => file.endsWith('.exe'));
+        result.artifacts = result.artifacts.filter(file => file.endsWith('.exe') || file.endsWith('.zip'));
       }
 
       return makeResults;
