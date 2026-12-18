@@ -27,13 +27,13 @@ export const listSteamLibraries = async (): Promise<string[]> => {
     ...(await readLibraryFolderPaths(steamRootPath)),
   ];
 
-  // Dedupe case-insensitively (Windows paths) while keeping the original casing.
+  // Dedupe case-insensitively on Windows (case-insensitive paths) while keeping the original casing.
   const unique = new Map<string, string>();
 
   for (const path of candidates) {
     const normalized = normalize(path);
 
-    unique.set(normalized.toLowerCase(), normalized);
+    unique.set(process.platform === 'win32' ? normalized.toLowerCase() : normalized, normalized);
   }
 
   // Keep only folders that exist right now (skip disconnected drives).

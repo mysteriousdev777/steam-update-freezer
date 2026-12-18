@@ -2,11 +2,11 @@
 
 # ❄️ Steam Update Freezer
 
-*A simple, easy-to-use Windows utility to block Steam game updates.*
+*A simple, easy-to-use Windows and Linux utility to block Steam game updates.*
 
 <br />
 
-[![Platform: Windows](https://img.shields.io/badge/Platform-Windows-blue.svg?style=for-the-badge)](../../releases)
+[![Platform: Windows | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue.svg?style=for-the-badge)](../../releases)
 [![Release](https://img.shields.io/github/v/release/mysteriousdev777/steam-update-freezer?style=for-the-badge)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](./LICENSE)
 
@@ -37,7 +37,7 @@ For many players, this is incredibly frustrating:
 
 ## Requirements
 
-- **Windows 10 or 11** (64-bit).
+- **Windows 10 or 11** (64-bit), or **Linux** (x64; also Bazzite / SteamOS desktop mode).
 - **The Steam desktop client**, installed with at least one game already downloaded.
 
 ## How to Use / Installation
@@ -49,6 +49,13 @@ For many players, this is incredibly frustrating:
 
 > [!NOTE]
 > Because this app is open-source and not signed with a (costly) commercial certificate, **Windows SmartScreen** may show a *"Windows protected your PC"* warning the first time you run the installer. This is expected for indie apps. To continue, click **More info** → **Run anyway**. This is a one-time prompt — once installed, the app launches normally with no further warnings.
+
+### Installation (Linux)
+1. Download the Linux zip (`Steam Update Freezer-linux-x64-<version>.zip`) from the [Releases](../../releases) page.
+2. Extract it and run the `Steam Update Freezer` binary inside.
+
+> [!NOTE]
+> Steam is looked up in `~/.local/share/Steam` (native, incl. Bazzite), `~/.steam/steam`, and the Flatpak location (`~/.var/app/com.valvesoftware.Steam/.local/share/Steam`). "Steam is running" detection uses `pgrep -x steam`. If the app fails to start because of the Electron sandbox (the `chrome-sandbox` helper isn't setuid on some immutable distros), launch it with `--no-sandbox`. The Linux build is new and less tested than the Windows one.
 
 ### How to Use
 
@@ -127,13 +134,16 @@ This project is built with **Electron Forge** (Webpack + TypeScript), **React 19
 git clone https://github.com/mysteriousdev777/steam-update-freezer.git
 cd steam-update-freezer
 
-# Install dependencies
+# Use the Node version the project requires (see .nvmrc; install via nvm)
+nvm install && nvm use
+
+# Install dependencies (pnpm is pinned in package.json's packageManager)
 pnpm install
 
 # Start the dev server (with hot-reloading for the renderer)
 pnpm start
 
-# Build the distributable (.exe)
+# Build the distributable (.exe on Windows, .zip on Linux)
 pnpm run make
 ```
 
