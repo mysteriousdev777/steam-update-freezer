@@ -1,5 +1,5 @@
-// Bump the version and commit it, but create NO tag — `pnpm run publish` tags the release commit
-// later. `pnpm version` couples commit + tag, so we bump the file only and commit it ourselves.
+// Bump the version, commit it and create an annotated `v<version>` tag. Pushing the tag
+// (`git push --follow-tags`) triggers the release workflow (.github/workflows/release.yml).
 // Usage: pnpm bump <patch|minor|major>  (defaults to patch)
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -16,3 +16,5 @@ execSync(`pnpm version ${type} --no-git-tag-version`, { stdio: 'inherit' });
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 execSync('git add package.json', { stdio: 'inherit' });
 execSync(`git commit -m "chore(release): v${version}"`, { stdio: 'inherit' });
+// Annotated, so `git push --follow-tags` pushes it along with the commit.
+execSync(`git tag -a v${version} -m "v${version}"`, { stdio: 'inherit' });

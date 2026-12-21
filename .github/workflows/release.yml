@@ -1,0 +1,82 @@
+# Builds the Windows installer and uploads it to a draft GitHub release.
+# - Push a `v<version>` tag (see `pnpm bump`) -> build + draft release.
+#   A `v<version>-<suffix>` tag (e.g. a CI test) becomes a draft prerelease.
+# - Manual run on a branch -> build only; the installer is attached to the run as an artifact.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  make:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # pnpm version comes from `packageManager` in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Check tag matches package.json version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          case "$GITHUB_REF_NAME" in
+            "$expected" | "$expected"-*) ;;
+            *)
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version ($expected)"
+              exit 1
+              ;;
+          esac
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run make
+        env:
+          APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+
+      # Installer only: Squirrel's .nupkg / RELEASES are skipped (no autoUpdater is shipped).
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows-installer
+          path: out/make/squirrel.windows/x64/*.exe
+          if-no-files-found: error
+
+  release:
+    needs: make
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --draft \
+            --generate-notes \
+            "${prerelease[@]}"
