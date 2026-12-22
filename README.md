@@ -32,12 +32,12 @@ For many players, this is incredibly frustrating:
 - **Auto-Detects Your Library:** Scans every Steam library folder across all your drives and lists your installed games automatically — no hunting for App IDs or install paths.
 - **Branch-Aware (Beta-Friendly):** Reads the branch each game is actually installed on and freezes against the matching **public *or* beta** build, so a beta install is never accidentally desynced to the public version.
 - **Fail-Safe & Reversible:** Every freeze first backs up your original game state, so one click always restores it — no reinstalls, no manual file edits.
-- **No Admin Rights Required:** Runs entirely under your normal user account — Steam's default install path is user-writable, so there's no UAC prompt and no elevation.
+- **No Admin Rights Required:** Runs entirely under your normal user account — Steam's default install path is user-writable, so there's no UAC prompt and no elevation. *(Windows only — on Linux, each action asks for your password; see [How it works](#how-it-works).)*
 - **Safe by Default:** State-changing actions are gated behind confirmation dialogs out of the box, and blocked while Steam is running. Tune or disable the prompts anytime in **Settings**.
 
 ## Requirements
 
-- **Windows 10 or 11** (64-bit), or **Linux** (x64; also Bazzite / SteamOS desktop mode).
+- **Windows 10 or 11** (64-bit), or **Linux** (x64; also Bazzite / SteamOS desktop mode) with `pkexec` (polkit) and `chattr`. The game's library must be on a filesystem that supports locking, such as ext4 or btrfs — not NTFS or exFAT.
 - **The Steam desktop client**, installed with at least one game already downloaded.
 
 ## How to Use / Installation
@@ -75,6 +75,7 @@ At its core, the app works through two actions — **Block updates** and **Updat
 **Block updates (freeze)** — lock the version you have right now
 - Backs up your genuine manifest next to it (`.acf.bak`), then sets the `.acf` to **read-only**.
 - Nothing *inside* the file changes — Steam simply can't rewrite it, so it can't start a download.
+- **On Linux**, read-only isn't enough: Steam can still replace the file. The app also marks it immutable (`chattr +i`), which needs administrator rights, so you'll get a password prompt for each action. While a game is frozen, its manifest can't be changed or deleted, so unblock the game before uninstalling it.
 
 **Update manifest (fake an update)** — for when a new patch drops and Steam won't let you launch the game until you update
 - Looks up your game's latest build from a public online API.

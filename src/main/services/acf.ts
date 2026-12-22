@@ -1,8 +1,9 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { AcfError, AcfResult, AppManifest, InstalledDepot } from '@/shared/types';
 
+import { isLocked } from '@/main/services/manifestLock';
 import { parseVdf } from '@/main/services/vdf';
 
 export const manifestFileName = (appId: string) => `appmanifest_${appId}.acf`;
@@ -55,8 +56,7 @@ export const readManifest = async (steamappsPath: string, appId: string): Promis
 
   try {
     text = await readFile(file, 'utf8');
-    // Windows: a read-only file has no owner-write bit (mode & 0o200 === 0).
-    isReadonly = ((await stat(file)).mode & 0o200) === 0;
+    isReadonly = await isLocked(file);
   } catch (err) {
     const isMissing = (err as NodeJS.ErrnoException).code === 'ENOENT';
 
@@ -77,8 +77,38 @@ export const readManifest = async (steamappsPath: string, appId: string): Promis
     return fail('invalid', `${file} has no "AppState" block.`);
   }
 
-  return { ok: true, isReadonly, manifest: toManifest(appState as Record<string, unknown>) };
+  return {
+    ok: true,
+    isReadonly,
+    hasBrokenFreeze: !isReadonly && (await hasBackup(file)),
+    manifest: toManifest(appState as Record<string, unknown>),
+  };
 };
+
+/**
+ * True when a usable `.acf.bak` sits next to the manifest; a corrupt one can't restore anything.
+ * One that exists but can't be read counts as usable, so it's never overwritten.
+ */
+export const hasBackup = async (file: string): Promise<boolean> => {
+  try {
+    return isParseableManifest(await readFile(`${file}.bak`, 'utf8'));
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+};
+
+// True when text parses as VDF with an AppState block — guards against restoring a corrupt backup.
+export function isParseableManifest(text: string): boolean {
+  if (text.trim().length === 0) return false;
+
+  try {
+    const root = parseVdf(text) as { AppState?: unknown };
+
+    return Boolean(root.AppState) && typeof root.AppState === 'object';
+  } catch {
+    return false;
+  }
+}
 
 // Maps the raw AppState object to our DTO.
 const toManifest = (appState: Record<string, unknown>): AppManifest => ({

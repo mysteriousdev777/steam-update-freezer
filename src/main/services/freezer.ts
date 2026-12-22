@@ -1,43 +1,46 @@
-import { chmod, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { AcfError, AcfResult, AcfUpdateResult, AcfWriteResult } from '@/shared/types';
 
-import { manifestFileName, readBranch, readManifest } from '@/main/services/acf';
+import {
+  hasBackup,
+  isParseableManifest,
+  manifestFileName,
+  readBranch,
+  readManifest,
+} from '@/main/services/acf';
+import {
+  isLocked,
+  LockError,
+  lockFile,
+  READONLY_MODE,
+  swapFile,
+  unlockFile,
+  WRITABLE_MODE,
+} from '@/main/services/manifestLock';
 import { fetchBuildInfo } from '@/main/services/steamApi';
 import { isSteamRunning } from '@/main/services/steamWatch';
 import { parseVdf, stringifyVdf } from '@/main/services/vdf';
-
-// Windows maps chmod to the read-only attribute: no write bits = read-only, write bits = writable.
-const READONLY_MODE = 0o444;
-const WRITABLE_MODE = 0o666;
 
 /**
  * Atomic write: stage the bytes in a sibling `.tmp` then `rename` over the target. Rename is
  * atomic on the same volume, so a crash mid-write leaves the original intact rather than a
  * truncated `.acf` — the recovery is then a clean restore from `.acf.bak`, not a corrupt file.
- * Clears any read-only flag on the target first (Windows can't rename over a read-only file, e.g.
- * a `.bak` flagged read-only externally). The staging write and rename share one `try`, so a
- * failure at either step removes the `.tmp` instead of orphaning it.
+ * The staging write and swap share one `try`, so a failure at either step removes the `.tmp`
+ * instead of orphaning it.
  *
- * `readonly` locks the *staged* file before the rename, so the swapped-in file is read-only the
- * instant its content lands — atomically with the content. This closes the window where a power
- * loss between the rename and a separate re-lock would leave a writable fake manifest (which Steam
- * could then patch over). Without it the renamed-in file is writable; the caller keeps it writable
- * or re-locks it itself.
+ * `shouldLock` makes the *staged* file read-only before the swap, so on Windows lock and content
+ * land together: a power loss can't leave a writable fake manifest (which Steam could then patch
+ * over). On Linux swapFile adds the immutable attribute in the same privileged step.
  */
-async function writeFileAtomic(file: string, data: string, readonly = false): Promise<void> {
+async function writeFileAtomic(file: string, data: string, shouldLock = false): Promise<void> {
   const tmp = `${file}.tmp`;
 
   try {
     await writeFile(tmp, data, 'utf8');
-
-    // Lock the staged copy first so content + read-only land together in the rename (see above).
-    if (readonly) await chmod(tmp, READONLY_MODE);
-
-    // Best-effort: the target may not exist yet (first write, or recreating a missing file).
-    await chmod(file, WRITABLE_MODE).catch(() => {});
-    await rename(tmp, file);
+    await chmod(tmp, shouldLock ? READONLY_MODE : WRITABLE_MODE);
+    await swapFile(tmp, file, shouldLock);
   } catch (err) {
     // Clear read-only (we may have locked the staged copy) so the stray .tmp can be removed.
     await chmod(tmp, WRITABLE_MODE).catch(() => {});
@@ -49,7 +52,7 @@ async function writeFileAtomic(file: string, data: string, readonly = false): Pr
 
 /**
  * Freeze (Block): snapshot the genuine manifest to `.acf.bak`, then lock the `.acf` read-only.
- * Self-guards first: if the `.acf` is already read-only it bails idempotently — re-snapshotting a
+ * Self-guards first: if the `.acf` is already locked it bails idempotently — re-snapshotting a
  * frozen (possibly faked) manifest would clobber the genuine `.acf.bak`, the only base for unfreeze
  * (rule 3); the UI's Block gate is just the first line. On an unfrozen manifest the snapshot is the
  * true on-disk version, so "frozen ⇒ a backup exists" holds for *both* freeze paths (Block and
@@ -92,15 +95,15 @@ export async function freezeManifest(
   // Already frozen: re-snapshotting would copy the (possibly faked) `.acf` over the genuine
   // `.acf.bak` and lose the only recovery base for unfreeze (rule 3). Bail idempotently — the UI
   // gate is just the first line; this is the service-level seatbelt for stale state / future callers.
-  let isAlreadyReadonly = false;
+  let isAlreadyLocked = false;
 
   try {
-    isAlreadyReadonly = ((await stat(file)).mode & 0o200) === 0;
+    isAlreadyLocked = await isLocked(file);
   } catch {
-    // stat shouldn't fail right after a successful read; treat as not-frozen if it does.
+    // This shouldn't fail right after a successful read; treat as not-frozen if it does.
   }
 
-  if (isAlreadyReadonly) return { ok: true, isReadonly: true };
+  if (isAlreadyLocked) return { ok: true, isReadonly: true };
 
   // Don't snapshot a corrupt manifest as the "genuine" original.
   if (!isParseableManifest(text)) {
@@ -109,6 +112,8 @@ export async function freezeManifest(
       error: { kind: 'invalid', message: `${file} is unreadable — cannot freeze.` },
     };
   }
+
+  if (await hasBackup(file)) return brokenFreeze();
 
   // Snapshot the genuine original before locking — no backup, no freeze.
   try {
@@ -121,15 +126,33 @@ export async function freezeManifest(
   }
 
   try {
-    await chmod(file, READONLY_MODE);
+    await lockFile(file);
   } catch (err) {
+    // Not frozen after all — drop the fresh snapshot, or it would read as a broken freeze.
+    await rm(backup, { force: true }).catch(() => {});
+
     return { ok: false, error: mapError(file, err) };
   }
 
   return { ok: true, isReadonly: true };
 }
 
+// An unlocked `.acf` that still has a backup: the lock was lost, so its contents may be a fake.
+// Snapshotting it would destroy the only genuine copy.
+function brokenFreeze(): { ok: false; error: AcfError } {
+  return {
+    ok: false,
+    error: {
+      kind: 'invalid',
+      message:
+        'This game was frozen before, but its lock was lost. Unblock it first to restore the original manifest.',
+    },
+  };
+}
+
 function mapError(file: string, err: unknown): AcfError {
+  if (err instanceof LockError) return { kind: 'permission', message: err.message };
+
   const code = (err as NodeJS.ErrnoException).code;
 
   if (code === 'ENOENT') {
@@ -140,7 +163,12 @@ function mapError(file: string, err: unknown): AcfError {
   }
 
   if (code === 'EPERM' || code === 'EACCES') {
-    return { kind: 'permission', message: `Permission denied for ${file}. Run as Administrator.` };
+    const hint =
+      process.platform === 'linux'
+        ? 'Check that your user owns the file and its folder.'
+        : 'Run as Administrator.';
+
+    return { kind: 'permission', message: `Permission denied for ${file}. ${hint}` };
   }
 
   return { kind: 'write', message: `Could not update ${file}: ${String(err)}` };
@@ -189,15 +217,17 @@ export async function updateManifest(
     };
   }
 
-  // A read-only .acf is one we already froze, so its contents are a fake — backing it up would
-  // overwrite the genuine original. A writable .acf is still genuine and safe to snapshot.
+  // A locked .acf is one we already froze, so its contents are a fake — backing it up would
+  // overwrite the genuine original. An unlocked .acf with no backup is genuine, safe to snapshot.
   let isAlreadyFrozen = false;
 
   try {
-    isAlreadyFrozen = ((await stat(file)).mode & 0o200) === 0;
+    isAlreadyFrozen = await isLocked(file);
   } catch {
-    // stat shouldn't fail right after a successful read; treat as not-frozen if it does.
+    // This shouldn't fail right after a successful read; treat as not-frozen if it does.
   }
+
+  if (!isAlreadyFrozen && (await hasBackup(file))) return brokenFreeze();
 
   let root: { AppState?: Record<string, unknown> };
 
@@ -280,18 +310,30 @@ export async function updateManifest(
   }
 
   // Swap in the new manifest atomically and read-only (temp + rename, the staged copy locked first
-  // so the fake never lands writable — even a power loss can't leave a writable fake). The `finally`
-  // re-lock is a cheap safety net for the off-chance the staged lock didn't take.
+  // so on Windows the fake never lands writable, even on a power loss).
   try {
     await writeFileAtomic(file, stringifyVdf(root), true);
   } catch (err) {
+    if (isAlreadyFrozen) {
+      // The swap may have cleared read-only before failing (Windows) — keep the old fake locked.
+      await chmod(file, READONLY_MODE).catch(() => {});
+    } else if (!(await isLocked(file).catch(() => false))) {
+      await dropUnusedBackup(file, backup, text);
+    }
+
     return { ok: false, error: mapError(file, err) };
-  } finally {
-    await chmod(file, READONLY_MODE).catch(() => {});
   }
 
   // Return the fresh on-disk state so the UI reflects exactly what was written.
   return withChanged(await readManifest(steamappsPath, appId), true);
+}
+
+// After a failed first freeze: if the genuine manifest is still in place, its snapshot is redundant
+// and would read as a broken freeze. If the fake did land, the snapshot is the only genuine copy.
+async function dropUnusedBackup(file: string, backup: string, genuine: string): Promise<void> {
+  const current = await readFile(file, 'utf8').catch(() => null);
+
+  if (current === genuine) await rm(backup, { force: true }).catch(() => {});
 }
 
 /**
@@ -340,8 +382,8 @@ export async function restoreManifest(steamappsPath: string, appId: string): Pro
     }
 
     try {
-      // writeFileAtomic clears read-only and recreates the .acf from the backup even if the live
-      // file is missing/truncated; the restored manifest stays writable (unfrozen).
+      // writeFileAtomic replaces a locked .acf, and recreates it if the live file is
+      // missing/truncated; the restored manifest stays writable (unfrozen).
       await writeFileAtomic(file, backupText);
     } catch (err) {
       // writeFileAtomic may have cleared read-only before failing at rename — re-lock so a failed
@@ -358,7 +400,7 @@ export async function restoreManifest(steamappsPath: string, appId: string): Pro
   } else {
     // Nothing to restore — just clear the freeze lock.
     try {
-      await chmod(file, WRITABLE_MODE);
+      await unlockFile(file);
     } catch (err) {
       return { ok: false, error: mapError(file, err) };
     }
@@ -366,19 +408,6 @@ export async function restoreManifest(steamappsPath: string, appId: string): Pro
 
   // Return the fresh on-disk state (genuine + writable) so the UI reflects the unfreeze.
   return readManifest(steamappsPath, appId);
-}
-
-// True when text parses as VDF with an AppState block — guards against restoring a corrupt backup.
-function isParseableManifest(text: string): boolean {
-  if (text.trim().length === 0) return false;
-
-  try {
-    const root = parseVdf(text) as { AppState?: unknown };
-
-    return Boolean(root.AppState) && typeof root.AppState === 'object';
-  } catch {
-    return false;
-  }
 }
 
 // Tags a manifest read with whether the update actually rewrote the file (false = already current).
