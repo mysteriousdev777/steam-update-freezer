@@ -3,7 +3,6 @@ import { MakerZIP } from '@electron-forge/maker-zip';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { WebpackPlugin } from '@electron-forge/plugin-webpack';
-import { PublisherGithub } from '@electron-forge/publisher-github';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 
@@ -11,9 +10,7 @@ import { version } from './package.json';
 import { mainConfig } from './webpack.main.config';
 import { rendererConfig } from './webpack.renderer.config';
 
-// Load .env so GITHUB_TOKEN is available to the GitHub publisher at `publish` time.
-import 'dotenv/config';
-
+// Releases are built and published by GitHub Actions (.github/workflows/release.yml).
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
@@ -32,30 +29,6 @@ const config: ForgeConfig = {
     // Linux (incl. Bazzite/SteamOS): a plain zip, no extra system tools (dpkg/rpmbuild) needed.
     new MakerZIP({}, ['darwin', 'linux']),
   ],
-  publishers: [
-    new PublisherGithub({
-      repository: {
-        owner: 'mysteriousdev777',
-        name: 'steam-update-freezer',
-      },
-      // Upload artifacts to a draft release (visible only to repo collaborators);
-      // review and hit "Publish release" on GitHub manually. Auth via GITHUB_TOKEN (.env).
-      draft: true,
-      prerelease: false,
-    }),
-  ],
-  hooks: {
-    // Publish only the installer (.exe) and the Linux/macOS zip: drop Squirrel's auto-update
-    // artifacts (.nupkg / RELEASES). We ship no autoUpdater, so they're dead weight.
-    // Files stay on disk in out/make/ — this only trims what gets published.
-    postMake: async (_config, makeResults) => {
-      for (const result of makeResults) {
-        result.artifacts = result.artifacts.filter(file => file.endsWith('.exe') || file.endsWith('.zip'));
-      }
-
-      return makeResults;
-    },
-  },
   plugins: [
     new AutoUnpackNativesPlugin({}),
     new WebpackPlugin({
