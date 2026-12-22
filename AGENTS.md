@@ -57,7 +57,10 @@ Gotchas:
   it. Windows refuses that on a read-only file; Linux doesn't, so `0444` alone never holds there. The
   Linux lock is the immutable attribute (`chattr +i`), which needs root. Only `manifestLock.ts` runs
   elevated commands, one prompt per action; the app itself never runs as root. The filesystem must
-  support the attribute (ext4, btrfs, xfs, … — not NTFS/exFAT), otherwise the freeze is refused.
+  support the attribute (ext4, btrfs, xfs, … — not exFAT), otherwise the freeze is refused. NTFS is
+  refused explicitly: `ntfs3` can accept `chattr +i` without saving it to disk.
+- **Every elevated script re-checks that Steam is closed** (`STEAM_GUARD`), since Steam can start
+  while the password prompt is open. Run new elevated commands through `runElevated()`.
 
 ## Checks before a PR
 

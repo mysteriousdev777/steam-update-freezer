@@ -151,7 +151,7 @@ function brokenFreeze(): { ok: false; error: AcfError } {
 }
 
 function mapError(file: string, err: unknown): AcfError {
-  if (err instanceof LockError) return { kind: 'permission', message: err.message };
+  if (err instanceof LockError) return { kind: err.kind, message: err.message };
 
   const code = (err as NodeJS.ErrnoException).code;
 

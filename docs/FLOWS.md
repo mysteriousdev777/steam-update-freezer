@@ -23,6 +23,8 @@ diagrams show safety-relevant branches, not every line of code.
   - _`.acf.bak`_ — the snapshot of the **genuine** manifest; a frozen `.acf` always has one.
   - _locked_ (written _read-only_ in the diagrams) — read-only on Windows; read-only **and** immutable
     (`chattr +i`, via a `pkexec` prompt) on Linux, where Steam can replace a merely read-only file.
+    The elevated step re-checks that Steam is closed and otherwise aborts without changing anything;
+    freezing on NTFS is refused, as the attribute may not be saved to disk there.
   - _broken freeze_ — the `.acf` is unlocked but a usable `.acf.bak` remains: the lock was lost.
 - **Core invariant:** _frozen ⇒ a genuine `.acf.bak` exists._ Both freeze paths (Block and
   Update) establish it; every writer refuses to snapshot a `.bak` from a frozen (possibly fake)
