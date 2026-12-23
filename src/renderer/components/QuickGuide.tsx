@@ -40,7 +40,7 @@ export const QuickGuide: FC = () => {
             </li>
             <li className="leading-relaxed">
               <span className="text-steam-muted mr-1.5">•</span>
-              When a patch comes out and Steam won't let the blocked game launch — click{' '}
+              If Steam won't let you play a blocked game without updating — click{' '}
               <span className="font-semibold text-action-update-start">Update manifest</span>.
             </li>
             <li className="leading-relaxed">

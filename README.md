@@ -59,7 +59,7 @@ For many players, this is incredibly frustrating:
 2. **Open Steam Update Freezer.** It will automatically detect your Steam libraries and games.
 3. **Select your game** from the list.
 4. **Click "Block updates".** Your game is now safely frozen. You can launch Steam and play your game normally while staying online.
-5. **When a patch drops later:** Close Steam again, open the app, and click **"Update manifest"**. This syncs your local file with the latest Steam data, tricking Steam into thinking the update is already installed.
+5. **If Steam shows "Update" instead of "Play":** Close Steam again, open the app, and click **"Update manifest"**. This syncs your local file with the latest Steam data, tricking Steam into thinking the update is already installed.
 
 ## How it works
 
@@ -84,6 +84,9 @@ At its core, the app works through two actions — **Block updates** and **Updat
 > **Deep dive:** for the exact state machine, safety guards, and file-write rules behind every action, see [Application Flows](docs/FLOWS.md).
 
 ## FAQ
+
+**Q: I blocked updates, but Steam still wants to update the game. What should I do?**  
+**A:** Close Steam and click **Update manifest** in the app. Blocking stops the download, but Steam still knows a newer version is out. After this step, it will treat the game as up to date, and you can play without downloading anything.
 
 **Q: Can my Steam account get banned or flagged by anti-cheat systems (VAC, EAC, BattlEye)?**  
 **A:** No. This utility only edits plain text configuration files (`.acf` manifests) in your Steam directory to pause downloads. It does not inject into game memory, modify game or Steam executables, or interfere with any anti-cheat systems.

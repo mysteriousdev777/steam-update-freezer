@@ -1,6 +1,6 @@
 import { useCallback, useState, type FC } from 'react';
 
-import { AlertCircle, Lock, LockOpen, RefreshCw } from 'lucide-react';
+import { AlertCircle, Info, Lock, LockOpen, RefreshCw } from 'lucide-react';
 import { Toaster } from 'sonner';
 
 import type { AppManifest } from '@/shared/types';
@@ -204,6 +204,16 @@ export const App: FC = () => {
               Unblock updates
             </AppButton>
           </div>
+
+          {/* Block alone doesn't help if the patch came out before the freeze. */}
+          {isManifestReadonly && (
+            <div className="flex items-center gap-2 text-sm text-steam-muted">
+              <Info className="size-4 shrink-0" />
+              <span>
+                Steam still shows "Update" instead of "Play"? Close Steam and click Update manifest.
+              </span>
+            </div>
+          )}
 
           {manifest && (
             <ManifestInfo
