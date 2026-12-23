@@ -1,7 +1,7 @@
-# Builds the Windows installer and uploads it to a draft GitHub release.
+# Builds the Windows installer and the Linux zip and uploads both to a draft GitHub release.
 # - Push a `v<version>` tag (see `pnpm bump`) -> build + draft release.
 #   A `v<version>-<suffix>` tag (e.g. a CI test) becomes a draft prerelease.
-# - Manual run on a branch -> build only; the installer is attached to the run as an artifact.
+# - Manual run on a branch -> build only; both files are attached to the run as artifacts.
 name: Release
 
 on:
@@ -17,8 +17,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # `make` builds for the host OS only, hence one runner per platform.
   make:
-    runs-on: windows-latest
+    strategy:
+      # Let the other build finish, so a failed one can be re-run alone.
+      fail-fast: false
+      matrix:
+        include:
+          # Installer only: Squirrel's .nupkg / RELEASES are skipped (no autoUpdater is shipped).
+          - os: windows-latest
+            artifact: windows-installer
+            path: out/make/squirrel.windows/x64/*.exe
+          - os: ubuntu-latest
+            artifact: linux-zip
+            path: out/make/zip/linux/x64/*.zip
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
 
@@ -49,11 +62,10 @@ jobs:
         env:
           APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
 
-      # Installer only: Squirrel's .nupkg / RELEASES are skipped (no autoUpdater is shipped).
       - uses: actions/upload-artifact@v5
         with:
-          name: windows-installer
-          path: out/make/squirrel.windows/x64/*.exe
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
           if-no-files-found: error
 
   release:

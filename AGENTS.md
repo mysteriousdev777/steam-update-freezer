@@ -38,16 +38,18 @@ Gotchas:
   running app — **main process** (`src/main/`), **preload** (`src/preload/`), and build config
   (`forge.config.ts` / `webpack.*`) — only takes effect after the dev server restarts.
 - **Releases (GitHub Actions):** `.github/workflows/release.yml` builds on `windows-latest` and
-  creates a **draft** release — visible only to collaborators until the maintainer hits *Publish
-  release*. Flow: `pnpm bump <type>` (commit + annotated `v<version>` tag), then
-  `git push --follow-tags`. The workflow fails if the tag doesn't match `package.json`; a
-  `v<version>-<suffix>` tag (e.g. a CI test) becomes a draft *prerelease*. Auth is the built-in
-  `GITHUB_TOKEN` (no PAT); the Aptabase key comes from the `APTABASE_APP_KEY` repository secret.
-  Only the installer is uploaded (`SteamUpdateFreezer-Setup-<version>.exe`) — no `autoUpdater` is
-  shipped, so Squirrel's `.nupkg`/`RELEASES` aren't published. A manual run (*Run workflow*) on a
-  branch only builds and attaches the installer to the run as an artifact.
-  `make` builds for the host OS only (`.exe` on Windows, `.zip` on Linux), so the workflow doesn't
-  produce the Linux zip: build it on Linux and attach it to the draft release by hand.
+  `ubuntu-latest` (`make` builds for the host OS only) and creates one **draft** release with both
+  files — visible only to collaborators until the maintainer hits *Publish release*. Flow:
+  `pnpm bump <type>` (commit + annotated `v<version>` tag), then `git push --follow-tags`. The
+  workflow fails if the tag doesn't match `package.json`; a `v<version>-<suffix>` tag (e.g. a CI
+  test) becomes a draft *prerelease*. Auth is the built-in `GITHUB_TOKEN` (no PAT); the Aptabase key
+  comes from the `APTABASE_APP_KEY` repository secret. Uploaded files:
+  `SteamUpdateFreezer-Setup-<version>.exe` (no `autoUpdater` is shipped, so Squirrel's
+  `.nupkg`/`RELEASES` aren't published) and `SteamUpdateFreezer-linux-x64-<version>.zip`. A manual
+  run (*Run workflow*) on a branch only builds and attaches both files to the run as artifacts.
+- **No spaces in the Linux build's names:** `packagerConfig.name` overrides `productName` on Linux
+  only. A space in the path to the binary breaks Electron's SUID sandbox helper
+  (electron/electron#44414), which the README tells users to enable on distros like Ubuntu 24.04.
 - **No elevation is requested on Windows** (dev or prod): Electron runs `asInvoker` (no execution-level
   manifest in `forge.config.ts`) — no UAC prompt. Writes to Steam files normally just work, as
   Steam's install folder is user-writable (it self-updates without admin). On `EPERM`/`EACCES`
