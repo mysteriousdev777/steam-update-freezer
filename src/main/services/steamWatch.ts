@@ -12,6 +12,8 @@ const STEAM_PROCESS = 'steam.exe';
  * assume it's running (fail-safe: don't write).
  */
 export async function isSteamRunning(): Promise<boolean> {
+  if (process.platform === 'linux') return isSteamRunningLinux();
+
   try {
     const { stdout } = await execFileAsync('tasklist', [
       '/FI',
@@ -25,5 +27,17 @@ export async function isSteamRunning(): Promise<boolean> {
     return stdout.toLowerCase().includes(STEAM_PROCESS);
   } catch {
     return true;
+  }
+}
+
+// `pgrep -x steam` matches the client's exact process name (also under Flatpak). Exit 1 = no match
+// (not running); any other failure (e.g. pgrep missing) → assume running.
+async function isSteamRunningLinux(): Promise<boolean> {
+  try {
+    await execFileAsync('pgrep', ['-x', 'steam']);
+
+    return true;
+  } catch (error) {
+    return (error as { code?: unknown }).code !== 1;
   }
 }

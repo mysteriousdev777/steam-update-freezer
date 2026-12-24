@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
-import { normalize } from 'node:path';
+import { access } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, normalize } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -14,6 +16,8 @@ const STEAM_PATH_VALUE = 'SteamPath';
  * folder and `libraryfolders.vdf` (see steamLibraries).
  */
 export const getSteamRootPath = async (): Promise<string | null> => {
+  if (process.platform === 'linux') return getLinuxSteamRootPath();
+
   try {
     const { stdout } = await execFileAsync('reg', [
       'query',
@@ -42,6 +46,32 @@ const parseRegSz = (stdout: string, valueName: string): string | null => {
     const match = line.match(/REG_SZ\s+(.+)$/);
 
     if (match) return match[1].trim();
+  }
+
+  return null;
+};
+
+// Known Steam roots on Linux, in priority order: native (also Bazzite), legacy symlink, Flatpak.
+const getLinuxSteamRootCandidates = (): string[] => {
+  const home = homedir();
+
+  return [
+    join(home, '.local', 'share', 'Steam'),
+    join(home, '.steam', 'steam'),
+    join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam'),
+  ];
+};
+
+// First candidate that has a `steamapps` folder, or null if Steam isn't installed.
+const getLinuxSteamRootPath = async (): Promise<string | null> => {
+  for (const candidate of getLinuxSteamRootCandidates()) {
+    try {
+      await access(join(candidate, 'steamapps'));
+
+      return candidate;
+    } catch {
+      // Not here; try the next candidate.
+    }
   }
 
   return null;

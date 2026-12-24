@@ -4,7 +4,7 @@ Operational guide for agents/tools/humans working in this repo. Keep it lean and
 current. The *why* behind these choices lives in `docs/DECISIONS.md` (local, not
 committed); this file is the self-contained *how*.
 
-**Project:** Steam Version Freezer — a Windows desktop utility that "freezes" a game's
+**Project:** Steam Version Freezer — a Windows (and Linux) desktop utility that "freezes" a game's
 installed version in Steam (blocks updates while keeping the game launchable and Steam
 online) by editing the game's `appmanifest_<APPID>.acf` to match the current public
 build/manifests, then marking it read-only.
@@ -46,11 +46,21 @@ Gotchas:
   Only the installer is uploaded (`SteamUpdateFreezer-Setup-<version>.exe`) — no `autoUpdater` is
   shipped, so Squirrel's `.nupkg`/`RELEASES` aren't published. A manual run (*Run workflow*) on a
   branch only builds and attaches the installer to the run as an artifact.
-- **No elevation is requested** (dev or prod): Electron runs `asInvoker` (no execution-level
+  `make` builds for the host OS only (`.exe` on Windows, `.zip` on Linux), so the workflow doesn't
+  produce the Linux zip: build it on Linux and attach it to the draft release by hand.
+- **No elevation is requested on Windows** (dev or prod): Electron runs `asInvoker` (no execution-level
   manifest in `forge.config.ts`) — no UAC prompt. Writes to Steam files normally just work, as
   Steam's install folder is user-writable (it self-updates without admin). On `EPERM`/`EACCES`
   (a locked-down path), `freezer.ts` only surfaces an informational "Run as Administrator" toast;
   the app never self-elevates — admin is the user's fallback, not a precondition.
+- **Linux elevates per action, through `pkexec`:** Steam saves an `.acf` by renaming a temp file over
+  it. Windows refuses that on a read-only file; Linux doesn't, so `0444` alone never holds there. The
+  Linux lock is the immutable attribute (`chattr +i`), which needs root. Only `manifestLock.ts` runs
+  elevated commands, one prompt per action; the app itself never runs as root. The filesystem must
+  support the attribute (ext4, btrfs, xfs, … — not exFAT), otherwise the freeze is refused. NTFS is
+  refused explicitly: `ntfs3` can accept `chattr +i` without saving it to disk.
+- **Every elevated script re-checks that Steam is closed** (`STEAM_GUARD`), since Steam can start
+  while the password prompt is open. Run new elevated commands through `runElevated()`.
 
 ## Checks before a PR
 
@@ -106,10 +116,11 @@ src/
       acf.ts            #   read/parse appmanifest_<appId>.acf (via ./vdf)
       closeGuard.ts     #   "guard quit?" flag (renderer-combined) for the quit-confirm guard (main/index.ts close handler)
       freezer.ts        #   freeze (snapshot+lock), manifest rewrite, unfreeze restore (atomic writes, backup, Steam-closed guard)
+      manifestLock.ts   #   lock/unlock/swap a manifest: read-only on Windows, immutable via pkexec on Linux
       steamApi.ts       #   public buildid + depot manifests from api.steamcmd.net
       steamLibraries.ts #   list installed games across all Steam libraries (registry + libraryfolders.vdf)
-      steamPath.ts      #   Steam install root from the registry (SteamPath, reg query); base for steamapps
-      steamWatch.ts     #   is Steam running? (tasklist) — write guard
+      steamPath.ts      #   Steam install root: registry (SteamPath, reg query) on Windows, known dirs on Linux; base for steamapps
+      steamWatch.ts     #   is Steam running? (tasklist on Windows, pgrep on Linux) — write guard
       vdf.ts            #   vendored Valve VDF parse/stringify (lossless: values stay raw strings)
   preload/
     index.ts            # thin contextBridge -> ipcRenderer.invoke bridge
@@ -218,6 +229,9 @@ All `services/` modules now exist; this is the agreed layout.
   read-only. A frozen manifest with **no** backup is only reachable by external deletion: **Update
   aborts** rather than snapshot a fake as "genuine" — unblock first to get a writable genuine
   manifest a fresh freeze can re-snapshot.
+- **Unlocked `.acf` + existing `.acf.bak` = broken freeze** (`hasBrokenFreeze`): the lock was lost and
+  the contents may be a fake. **Block** and **Update** refuse, so the backup is never overwritten;
+  only **Unblock** is offered. Always test the lock with `isLocked()`, never the file mode.
 - Write `.acf` and `.acf.bak` **atomically** (temp file + `rename`) so a crash mid-write can't leave
   a truncated manifest.
 - **Unfreeze restores** the genuine manifest from `.acf.bak`, then clears read-only and removes the

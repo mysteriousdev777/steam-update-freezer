@@ -47,11 +47,8 @@ export const App: FC = () => {
   const { steamPath, appId, target, selectGame, selectManual, readCurrent } = useSteamTarget(games);
   const browseAcf = useBrowseAcf(selectManual);
 
-  const { manifest, isReading, readError, isManifestReadonly, applyWriteResult } = useManifest(
-    steamPath,
-    appId,
-    target,
-  );
+  const { manifest, isReading, readError, isManifestReadonly, hasBrokenFreeze, applyWriteResult } =
+    useManifest(steamPath, appId, target);
 
   // The current target's title from the freshly read manifest — the picker shows it for a manual
   // pick (one the scan doesn't list). Guard on appId so a stale manifest from the previous target
@@ -60,7 +57,7 @@ export const App: FC = () => {
 
   // After a write, update the picker row's frozen flag alongside the manifest read state.
   const handleWriteResult = useCallback(
-    (result: { manifest?: AppManifest; isReadonly: boolean }) => {
+    (result: { manifest?: AppManifest; isReadonly: boolean; hasBrokenFreeze?: boolean }) => {
       applyWriteResult(result);
       markGameReadonly(appId, result.isReadonly);
     },
@@ -72,6 +69,7 @@ export const App: FC = () => {
       steamPath,
       appId,
       isManifestReadonly,
+      hasBrokenFreeze,
       isReading,
       applyWriteResult: handleWriteResult,
       confirmations,
@@ -159,6 +157,17 @@ export const App: FC = () => {
               >
                 Retry
               </AppButton>
+            </div>
+          )}
+
+          {hasBrokenFreeze && (
+            <div className="flex items-center gap-2 text-sm text-steam-warn">
+              <AlertCircle className="size-4 shrink-0" />
+              <span>
+                This game was frozen, but its lock was lost, so Steam can update it. Unblock it to
+                restore the original manifest, then block it again. If Steam already updated the
+                game, verify its files in Steam after unblocking.
+              </span>
             </div>
           )}
 

@@ -11,7 +11,7 @@ import { useReadManifest } from '@/renderer/hooks/useReadManifest';
 export type ReadTarget = { path: string; id: string };
 
 /** Post-write state a write action pushes back into the read state. */
-type WriteResult = { manifest?: AppManifest; isReadonly: boolean };
+type WriteResult = { manifest?: AppManifest; isReadonly: boolean; hasBrokenFreeze?: boolean };
 
 /** Owns the manifest read state: reads on each committed `target`, clears it while the draft is edited. */
 export const useManifest = (steamPath: string, appId: string, target: ReadTarget | null) => {
@@ -22,11 +22,14 @@ export const useManifest = (steamPath: string, appId: string, target: ReadTarget
   const [readError, setReadError] = useState<string | null>(null);
   // Read-only state; null until known (after a read or write).
   const [isManifestReadonly, setIsManifestReadonly] = useState<boolean | null>(null);
+  // Unlocked but a backup remains: the freeze was lost and must be unblocked first.
+  const [hasBrokenFreeze, setHasBrokenFreeze] = useState(false);
 
   // Editing the target invalidates what we knew about the previous manifest.
   useEffect(() => {
     setManifest(null);
     setIsManifestReadonly(null);
+    setHasBrokenFreeze(false);
     setReadError(null);
   }, [steamPath, appId]);
 
@@ -44,6 +47,7 @@ export const useManifest = (steamPath: string, appId: string, target: ReadTarget
         if (result.ok) {
           setManifest(result.manifest);
           setIsManifestReadonly(result.isReadonly);
+          setHasBrokenFreeze(result.hasBrokenFreeze);
           setReadError(null);
         } else {
           setManifest(null);
@@ -51,6 +55,7 @@ export const useManifest = (steamPath: string, appId: string, target: ReadTarget
           // target won't hit the steamPath/appId reset effect). Stale state would otherwise feed
           // the quit guard a wrong "unblocked" signal.
           setIsManifestReadonly(null);
+          setHasBrokenFreeze(false);
           setReadError(result.error.message);
         }
       })
@@ -71,7 +76,15 @@ export const useManifest = (steamPath: string, appId: string, target: ReadTarget
     if (result.manifest) setManifest(result.manifest);
 
     setIsManifestReadonly(result.isReadonly);
+    setHasBrokenFreeze(result.hasBrokenFreeze ?? false);
   }, []);
 
-  return { manifest, isReading, readError, isManifestReadonly, applyWriteResult };
+  return {
+    manifest,
+    isReading,
+    readError,
+    isManifestReadonly,
+    hasBrokenFreeze,
+    applyWriteResult,
+  };
 };

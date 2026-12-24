@@ -2,11 +2,11 @@
 
 # ❄️ Steam Update Freezer
 
-*A simple, easy-to-use Windows utility to block Steam game updates.*
+*A simple, easy-to-use Windows and Linux utility to block Steam game updates.*
 
 <br />
 
-[![Platform: Windows](https://img.shields.io/badge/Platform-Windows-blue.svg?style=for-the-badge)](../../releases)
+[![Platform: Windows | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue.svg?style=for-the-badge)](../../releases)
 [![Release](https://img.shields.io/github/v/release/mysteriousdev777/steam-update-freezer?style=for-the-badge)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](./LICENSE)
 
@@ -32,12 +32,12 @@ For many players, this is incredibly frustrating:
 - **Auto-Detects Your Library:** Scans every Steam library folder across all your drives and lists your installed games automatically — no hunting for App IDs or install paths.
 - **Branch-Aware (Beta-Friendly):** Reads the branch each game is actually installed on and freezes against the matching **public *or* beta** build, so a beta install is never accidentally desynced to the public version.
 - **Fail-Safe & Reversible:** Every freeze first backs up your original game state, so one click always restores it — no reinstalls, no manual file edits.
-- **No Admin Rights Required:** Runs entirely under your normal user account — Steam's default install path is user-writable, so there's no UAC prompt and no elevation.
+- **No Admin Rights Required:** Runs entirely under your normal user account — Steam's default install path is user-writable, so there's no UAC prompt and no elevation. *(Windows only — on Linux, each action asks for your password; see [How it works](#how-it-works).)*
 - **Safe by Default:** State-changing actions are gated behind confirmation dialogs out of the box, and blocked while Steam is running. Tune or disable the prompts anytime in **Settings**.
 
 ## Requirements
 
-- **Windows 10 or 11** (64-bit).
+- **Windows 10 or 11** (64-bit), or **Linux** (x64; also Bazzite / SteamOS desktop mode) with `pkexec` (polkit) and `chattr`. The game's library must be on a filesystem that supports locking, such as ext4 or btrfs — not NTFS or exFAT.
 - **The Steam desktop client**, installed with at least one game already downloaded.
 
 ## How to Use / Installation
@@ -49,6 +49,13 @@ For many players, this is incredibly frustrating:
 
 > [!NOTE]
 > Because this app is open-source and not signed with a (costly) commercial certificate, **Windows SmartScreen** may show a *"Windows protected your PC"* warning the first time you run the installer. This is expected for indie apps. To continue, click **More info** → **Run anyway**. This is a one-time prompt — once installed, the app launches normally with no further warnings.
+
+### Installation (Linux)
+1. Download the Linux zip (`Steam Update Freezer-linux-x64-<version>.zip`) from the [Releases](../../releases) page.
+2. Extract it and run the `Steam Update Freezer` binary inside.
+
+> [!NOTE]
+> Steam is looked up in `~/.local/share/Steam` (native, incl. Bazzite), `~/.steam/steam`, and the Flatpak location (`~/.var/app/com.valvesoftware.Steam/.local/share/Steam`). "Steam is running" detection uses `pgrep -x steam`. If the app fails to start because of the Electron sandbox (the `chrome-sandbox` helper isn't setuid on some immutable distros), launch it with `--no-sandbox`. The Linux build is new and less tested than the Windows one.
 
 ### How to Use
 
@@ -68,6 +75,7 @@ At its core, the app works through two actions — **Block updates** and **Updat
 **Block updates (freeze)** — lock the version you have right now
 - Backs up your genuine manifest next to it (`.acf.bak`), then sets the `.acf` to **read-only**.
 - Nothing *inside* the file changes — Steam simply can't rewrite it, so it can't start a download.
+- **On Linux**, read-only isn't enough: Steam can still replace the file. The app also marks it immutable (`chattr +i`), which needs administrator rights, so you'll get a password prompt for each action. While a game is frozen, its manifest can't be changed or deleted, so unblock the game before uninstalling it.
 
 **Update manifest (fake an update)** — for when a new patch drops and Steam won't let you launch the game until you update
 - Looks up your game's latest build from a public online API.
@@ -130,13 +138,16 @@ This project is built with **Electron Forge** (Webpack + TypeScript), **React 19
 git clone https://github.com/mysteriousdev777/steam-update-freezer.git
 cd steam-update-freezer
 
-# Install dependencies
+# Use the Node version the project requires (see .nvmrc; install via nvm)
+nvm install && nvm use
+
+# Install dependencies (pnpm is pinned in package.json's packageManager)
 pnpm install
 
 # Start the dev server (with hot-reloading for the renderer)
 pnpm start
 
-# Build the distributable (.exe)
+# Build the distributable (.exe on Windows, .zip on Linux)
 pnpm run make
 ```
 

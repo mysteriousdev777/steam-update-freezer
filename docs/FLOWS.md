@@ -21,6 +21,11 @@ diagrams show safety-relevant branches, not every line of code.
   - _writable / genuine_ — the `.acf` is the real installed version (unfrozen).
   - _read-only / fake_ — the `.acf` has been rewritten to pin a build and locked (frozen).
   - _`.acf.bak`_ — the snapshot of the **genuine** manifest; a frozen `.acf` always has one.
+  - _locked_ (written _read-only_ in the diagrams) — read-only on Windows; read-only **and** immutable
+    (`chattr +i`, via a `pkexec` prompt) on Linux, where Steam can replace a merely read-only file.
+    The elevated step re-checks that Steam is closed and otherwise aborts without changing anything;
+    freezing on NTFS is refused, as the attribute may not be saved to disk there.
+  - _broken freeze_ — the `.acf` is unlocked but a usable `.acf.bak` remains: the lock was lost.
 - **Core invariant:** _frozen ⇒ a genuine `.acf.bak` exists._ Both freeze paths (Block and
   Update) establish it; every writer refuses to snapshot a `.bak` from a frozen (possibly fake)
   `.acf`.
@@ -34,11 +39,14 @@ stateDiagram-v2
 
     Unfrozen: Unfrozen — .acf writable / genuine, no .acf.bak
     Frozen: Frozen — .acf read-only / fake, .acf.bak holds genuine
+    Broken: Broken freeze — .acf unlocked / maybe fake, .acf.bak holds genuine
 
     [*] --> Unfrozen
     Unfrozen --> Frozen: Block / Update
     Frozen --> Frozen: Update — re-fake
     Frozen --> Unfrozen: Unblock
+    Frozen --> Broken: lock lost outside the app
+    Broken --> Unfrozen: Unblock
 ```
 
 On the freeze edge, **Block** locks the current build as-is while **Update** also re-stamps the
@@ -66,21 +74,24 @@ flowchart TD
     Frozen -- No --> Parseable{"Is .acf a parseable<br>manifest?"}
 
     Parseable -- No --> AbortInvalid(["Abort: unreadable — cannot freeze"])
-    Parseable -- Yes --> Backup["Snapshot genuine .acf to .acf.bak<br><i>(atomic; no backup ⇒ no freeze)</i>"]
+    Parseable -- Yes --> Broken{"Usable .acf.bak<br>already there?"}
+
+    Broken -- Yes --> AbortBroken(["Abort: broken freeze — unblock first"])
+    Broken -- No --> Backup["Snapshot genuine .acf to .acf.bak<br><i>(atomic; no backup ⇒ no freeze)</i>"]
 
     Backup --> BackupOk{"Backup<br>successful?"}
     BackupOk -- No --> AbortBackup(["Abort: backup failed — not freezing"])
     BackupOk -- Yes --> Lock["Set .acf read-only"]
 
     Lock --> LockOk{"Lock OK?"}
-    LockOk -- No --> AbortLock(["Abort: permission / write error"])
+    LockOk -- No --> AbortLock(["Drop the new .acf.bak, then<br>Abort: permission / write error"])
     LockOk -- Yes --> End([Success: frozen])
 
     classDef abort fill:#fee2e2,stroke:#ef4444,stroke-width:2px,color:#991b1b;
     classDef success fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#166534;
     classDef action fill:#f3f4f6,stroke:#6b7280;
 
-    class AbortSteam,AbortRead,AbortInvalid,AbortBackup,AbortLock abort;
+    class AbortSteam,AbortRead,AbortInvalid,AbortBroken,AbortBackup,AbortLock abort;
     class NoOp,End success;
     class ReadAcf,Backup,Lock action;
 ```
@@ -100,7 +111,9 @@ flowchart TD
 
     ReadAcf --> ReadOk{"Read OK?"}
     ReadOk -- No --> AbortRead(["Abort: not-found / read error"])
-    ReadOk -- Yes --> Parse["Parse VDF"]
+    ReadOk -- Yes --> Broken{"Unlocked with a<br>usable .acf.bak?"}
+    Broken -- Yes --> AbortBroken(["Abort: broken freeze — unblock first"])
+    Broken -- No --> Parse["Parse VDF"]
 
     Parse --> ParseOk{"Parse OK &<br>has AppState?"}
     ParseOk -- No --> AbortParse(["Abort: parse / invalid manifest"])
@@ -125,7 +138,7 @@ flowchart TD
     CheckBak -- Yes --> Preserve["Preserve existing genuine .acf.bak<br><i>(never snapshot a fake)</i>"]
     Preserve --> Write
 
-    Write["Write new manifest to .acf<br><i>(atomic; staged copy locked read-only<br>before rename, re-lock in finally)</i>"] --> WriteOk{"Write OK?"}
+    Write["Write new manifest to .acf<br><i>(atomic; staged copy locked read-only<br>before rename; Linux: swap + chattr +i in one pkexec step)</i>"] --> WriteOk{"Write OK?"}
     WriteOk -- No --> AbortWrite(["Abort: permission / write error"])
     WriteOk -- Yes --> End([Success: re-faked & locked])
 
@@ -133,7 +146,7 @@ flowchart TD
     classDef success fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#166534;
     classDef action fill:#f3f4f6,stroke:#6b7280;
 
-    class AbortSteam,AbortRead,AbortParse,AbortFetch,AbortSnap,AbortBak,AbortWrite abort;
+    class AbortSteam,AbortRead,AbortBroken,AbortParse,AbortFetch,AbortSnap,AbortBak,AbortWrite abort;
     class NoOp,End success;
     class ReadAcf,Parse,Fetch,Apply,Snapshot,Preserve,Write action;
 ```

@@ -26,7 +26,8 @@ const config: ForgeConfig = {
       iconUrl:
         'https://raw.githubusercontent.com/mysteriousdev777/steam-update-freezer/HEAD/assets/favicon.ico',
     }),
-    new MakerZIP({}, ['darwin']),
+    // Linux (incl. Bazzite/SteamOS): a plain zip, no extra system tools (dpkg/rpmbuild) needed.
+    new MakerZIP({}, ['darwin', 'linux']),
   ],
   plugins: [
     new AutoUnpackNativesPlugin({}),

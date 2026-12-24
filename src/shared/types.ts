@@ -55,9 +55,12 @@ export type AcfErrorKind =
 /** A mapped acf error: a machine-readable kind plus a ready-to-show English message. */
 export type AcfError = { kind: AcfErrorKind; message: string };
 
-/** Outcome of reading a manifest: the parsed fields + read-only state, or a mapped error. */
+/**
+ * Outcome of reading a manifest: the parsed fields + lock state, or a mapped error.
+ * `hasBrokenFreeze`: unlocked but a backup remains — the lock was lost, contents may be a fake.
+ */
 export type AcfResult =
-  | { ok: true; manifest: AppManifest; isReadonly: boolean }
+  | { ok: true; manifest: AppManifest; isReadonly: boolean; hasBrokenFreeze: boolean }
   | { ok: false; error: AcfError };
 
 /** Outcome of a manifest attribute change (read-only toggle): success, or a mapped error. */
