@@ -1,0 +1,3 @@
+# Check out text files with LF on every OS (incl. Windows CI runners with core.autocrlf=true),
+# so CI builds match local ones byte for byte. Binaries are auto-detected and left untouched.
+* text=auto eol=lf

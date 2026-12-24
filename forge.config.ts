@@ -1,9 +1,11 @@
+import { copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { WebpackPlugin } from '@electron-forge/plugin-webpack';
-import { PublisherGithub } from '@electron-forge/publisher-github';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 
@@ -11,15 +13,30 @@ import { version } from './package.json';
 import { mainConfig } from './webpack.main.config';
 import { rendererConfig } from './webpack.renderer.config';
 
-// Load .env so GITHUB_TOKEN is available to the GitHub publisher at `publish` time.
-import 'dotenv/config';
-
+// Releases are built and published by GitHub Actions (.github/workflows/release.yml).
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
     icon: './assets/favicon',
+    // Names the Linux folder, binary and zip. Without it they get productName, whose spaces break
+    // Electron's SUID sandbox helper (electron/electron#44414). Windows keeps productName.
+    ...(process.platform === 'linux' && { name: 'SteamUpdateFreezer' }),
   },
   rebuildConfig: {},
+  hooks: {
+    // The Linux binary carries no icon. The window (main/index.ts) and the README's launcher entry
+    // use this file.
+    postPackage: async (_config, { platform, outputPaths }) => {
+      if (platform !== 'linux') return;
+
+      for (const outputPath of outputPaths) {
+        await copyFile(
+          './assets/metal_gamer_snowflake.png',
+          join(outputPath, 'resources', 'icon.png'),
+        );
+      }
+    },
+  },
   makers: [
     new MakerSquirrel({
       setupIcon: './assets/favicon.ico',
@@ -29,32 +46,9 @@ const config: ForgeConfig = {
       iconUrl:
         'https://raw.githubusercontent.com/mysteriousdev777/steam-update-freezer/HEAD/assets/favicon.ico',
     }),
-    new MakerZIP({}, ['darwin']),
+    // Linux (incl. Bazzite/SteamOS): a plain zip, no extra system tools (dpkg/rpmbuild) needed.
+    new MakerZIP({}, ['darwin', 'linux']),
   ],
-  publishers: [
-    new PublisherGithub({
-      repository: {
-        owner: 'mysteriousdev777',
-        name: 'steam-update-freezer',
-      },
-      // Upload artifacts to a draft release (visible only to repo collaborators);
-      // review and hit "Publish release" on GitHub manually. Auth via GITHUB_TOKEN (.env).
-      draft: true,
-      prerelease: false,
-    }),
-  ],
-  hooks: {
-    // Publish only the installer: drop Squirrel's auto-update artifacts (.nupkg / RELEASES)
-    // from the results the publisher uploads. We ship no autoUpdater, so they're dead weight.
-    // Files stay on disk in out/make/ — this only trims what gets published.
-    postMake: async (_config, makeResults) => {
-      for (const result of makeResults) {
-        result.artifacts = result.artifacts.filter(file => file.endsWith('.exe'));
-      }
-
-      return makeResults;
-    },
-  },
   plugins: [
     new AutoUnpackNativesPlugin({}),
     new WebpackPlugin({

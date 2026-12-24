@@ -100,6 +100,18 @@ function handleFatalError(scope: string, error: unknown): void {
   app.exit(1);
 }
 
+// Linux needs a PNG, which forge.config.ts puts into the build. Packaged Windows builds take the icon
+// from the .exe, so the .ico only matters in dev.
+function getWindowIconPath(): string {
+  if (process.platform === 'linux' && app.isPackaged) {
+    return path.join(process.resourcesPath, 'icon.png');
+  }
+
+  const fileName = process.platform === 'linux' ? 'metal_gamer_snowflake.png' : 'favicon.ico';
+
+  return path.join(app.getAppPath(), 'assets', fileName);
+}
+
 function createWindow(): void {
   const windowState = createWindowState(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT);
 
@@ -111,7 +123,7 @@ function createWindow(): void {
     minWidth: 600,
     minHeight: 600,
     useContentSize: true,
-    icon: path.join(app.getAppPath(), 'assets', 'favicon.ico'),
+    icon: getWindowIconPath(),
     frame: false,
     webPreferences: {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,

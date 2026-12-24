@@ -4,7 +4,7 @@ Operational guide for agents/tools/humans working in this repo. Keep it lean and
 current. The *why* behind these choices lives in `docs/DECISIONS.md` (local, not
 committed); this file is the self-contained *how*.
 
-**Project:** Steam Version Freezer — a Windows desktop utility that "freezes" a game's
+**Project:** Steam Version Freezer — a Windows (and Linux) desktop utility that "freezes" a game's
 installed version in Steam (blocks updates while keeping the game launchable and Steam
 online) by editing the game's `appmanifest_<APPID>.acf` to match the current public
 build/manifests, then marking it read-only.
@@ -25,57 +25,66 @@ ever lands in the code**.
 ## Commands & environment
 
 - Package manager: **pnpm**.
-- `pnpm start` — run the app in dev (electron-forge); long-running watch mode. Maintainer-run — see below.
+- `pnpm start` — run the app in dev (electron-forge); long-running watch mode.
 - `pnpm run make` — package/build the app.
-- `pnpm run publish` — build + upload artifacts to a GitHub **draft** release. Maintainer-run — see below.
-- `pnpm run lint` — ESLint (flat config, `eslint.config.mjs`). Maintainer-run — see below.
+- `pnpm run typecheck` — TypeScript check (`tsc --noEmit`); the build itself never type-checks.
+- `pnpm run lint` — ESLint (flat config, `eslint.config.mjs`).
+- `pnpm bump <patch|minor|major>` — bump `package.json`, commit, tag `v<version>`. Maintainer-only
+  (pushing the tag triggers a release).
 
 Gotchas:
 
 - The **renderer** (`src/renderer/`) hot-reloads on its own. Everything else bundled into the
   running app — **main process** (`src/main/`), **preload** (`src/preload/`), and build config
-  (`forge.config.ts` / `webpack.*`) — only takes effect after the dev server restarts. So after
-  editing any of those, end the reply with a bold blockquote callout so the maintainer can't miss
-  it in the chat flow (Antigravity's renderer doesn't style GitHub `[!WARNING]` alerts, so use
-  emoji + bold, not that syntax):
-
-  ```
-  > 🔄 **ACTION NEEDED** — restart the dev server (`pnpm start`); this change isn't live until then.
-  ```
-- **Publishing (GitHub releases):** `pnpm run publish` (publisher-github in `forge.config.ts`) pushes
-  a **draft** release to `mysteriousdev777/steam-update-freezer` — visible only to collaborators until
-  the maintainer hits *Publish release*. Auth: fine-grained PAT (**Contents: Read and write**) as
-  `GITHUB_TOKEN` in `.env` (see `.env.example`). Tag is `v<version>` from `package.json` — bump it
-  before each publish or the tag collides. `hooks.postMake` filters uploads to `.exe` only (no
-  `autoUpdater` shipped, so Squirrel's `.nupkg`/`RELEASES` build locally but aren't published); the
-  installer name carries the version (`SteamUpdateFreezer-Setup-<version>.exe`).
-- **No elevation is requested** (dev or prod): Electron runs `asInvoker` (no execution-level
+  (`forge.config.ts` / `webpack.*`) — only takes effect after the dev server restarts.
+- **Releases (GitHub Actions):** `.github/workflows/release.yml` builds on `windows-latest` and
+  `ubuntu-latest` (`make` builds for the host OS only) and creates one **draft** release with both
+  files — visible only to collaborators until the maintainer hits *Publish release*. Flow:
+  `pnpm bump <type>` (commit + annotated `v<version>` tag), then `git push --follow-tags`. The
+  workflow fails if the tag doesn't match `package.json`; a `v<version>-<suffix>` tag (e.g. a CI
+  test) becomes a draft *prerelease*. Auth is the built-in `GITHUB_TOKEN` (no PAT); the Aptabase key
+  comes from the `APTABASE_APP_KEY` repository secret. Uploaded files:
+  `SteamUpdateFreezer-Setup-<version>.exe` (no `autoUpdater` is shipped, so Squirrel's
+  `.nupkg`/`RELEASES` aren't published) and `SteamUpdateFreezer-linux-x64-<version>.zip`. A manual
+  run (*Run workflow*) on a branch only builds and attaches both files to the run as artifacts.
+- **No spaces in the Linux build's names:** `packagerConfig.name` overrides `productName` on Linux
+  only. A space in the path to the binary breaks Electron's SUID sandbox helper
+  (electron/electron#44414), which the README tells users to enable on distros like Ubuntu 24.04.
+- **No elevation is requested on Windows** (dev or prod): Electron runs `asInvoker` (no execution-level
   manifest in `forge.config.ts`) — no UAC prompt. Writes to Steam files normally just work, as
   Steam's install folder is user-writable (it self-updates without admin). On `EPERM`/`EACCES`
   (a locked-down path), `freezer.ts` only surfaces an informational "Run as Administrator" toast;
   the app never self-elevates — admin is the user's fallback, not a precondition.
+- **Linux elevates per action, through `pkexec`:** Steam saves an `.acf` by renaming a temp file over
+  it. Windows refuses that on a read-only file; Linux doesn't, so `0444` alone never holds there. The
+  Linux lock is the immutable attribute (`chattr +i`), which needs root. Only `manifestLock.ts` runs
+  elevated commands, one prompt per action; the app itself never runs as root. The filesystem must
+  support the attribute (ext4, btrfs, xfs, … — not exFAT), otherwise the freeze is refused. NTFS is
+  refused explicitly: `ntfs3` can accept `chattr +i` without saving it to disk.
+- **Every elevated script re-checks that Steam is closed** (`STEAM_GUARD`), since Steam can start
+  while the password prompt is open. Run new elevated commands through `runElevated()`.
 
-## Maintainer-owned — don't run these
+## Checks before a PR
 
-Write code that's correct, typed, and lint-clean, but leave verification, VCS, and dependency
-steps to the maintainer. **Don't run** the commands below — when one is needed, give the exact
-command and let the maintainer run it.
+The build is transpile-only, so type errors never fail it — these checks are the only safety net.
+Run both and fix everything they report before opening a PR:
 
-| Area          | Don't run                                  | Instead                                                                                       |
-| ------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Git           | `git status` / `add` / `commit` / `diff` … | Create/edit files only; leave all VCS to the maintainer — unless a task explicitly asks for git work. |
-| Dependencies  | `pnpm add` / `install` / `remove`          | Hand over the exact command to run.                                                           |
-| Dev server    | `pnpm start`                               | The maintainer keeps it running and verifies the app (watch mode). Renderer hot-reloads; flag any non-renderer change (main / preload / build config) with a bold 🔄 callout so they restart it. |
-| Publish       | `pnpm run publish`                         | Uploads a real GitHub release — maintainer-only. Edit `forge.config.ts` if publish config changes; hand over the command to run. |
-| Type checking | `tsc` / `pnpm exec tsc --noEmit`           | Write correctly-typed code; the maintainer checks types in the IDE.                           |
-| Linting       | `pnpm run lint` / `eslint`                 | Follow the configured rules; the maintainer lints in the IDE.                                 |
-| Tests         | any test runner (vitest / jest / …)        | There are none — don't add one or write test files; the maintainer verifies manually by running the app. |
+```
+pnpm run typecheck
+pnpm run lint
+```
 
-Why these are set up this way:
+Then verify the change manually by running the app (`pnpm start`).
 
+Project policies:
+
+- **No tests:** there is no test runner — don't add one or write test files; changes are verified
+  manually by running the app.
+- **Releases are maintainer-only:** don't run `pnpm bump` or push `v*` tags — each tag push
+  triggers a real release build.
 - **Transpile-only build (don't re-add a type-checker):** `ts-loader` runs `transpileOnly: true`
-  and there is **no** `ForkTsCheckerWebpackPlugin` (`webpack.plugins.ts`), so type errors never
-  fail the build or print to the terminal. `strict` is on in `tsconfig.json` for IDE checking.
+  and there is **no** `ForkTsCheckerWebpackPlugin` (`webpack.plugins.ts`), so the build stays fast
+  and quiet; types are checked by `pnpm run typecheck` and the IDE (`strict` is on in `tsconfig.json`).
 - **Lint/format:** ESLint 9 flat config (`eslint.config.mjs`); Prettier runs through ESLint via
   `eslint-plugin-prettier`, style in `.prettierrc.json`.
 
@@ -109,10 +118,11 @@ src/
       acf.ts            #   read/parse appmanifest_<appId>.acf (via ./vdf)
       closeGuard.ts     #   "guard quit?" flag (renderer-combined) for the quit-confirm guard (main/index.ts close handler)
       freezer.ts        #   freeze (snapshot+lock), manifest rewrite, unfreeze restore (atomic writes, backup, Steam-closed guard)
+      manifestLock.ts   #   lock/unlock/swap a manifest: read-only on Windows, immutable via pkexec on Linux
       steamApi.ts       #   public buildid + depot manifests from api.steamcmd.net
       steamLibraries.ts #   list installed games across all Steam libraries (registry + libraryfolders.vdf)
-      steamPath.ts      #   Steam install root from the registry (SteamPath, reg query); base for steamapps
-      steamWatch.ts     #   is Steam running? (tasklist) — write guard
+      steamPath.ts      #   Steam install root: registry (SteamPath, reg query) on Windows, known dirs on Linux; base for steamapps
+      steamWatch.ts     #   is Steam running? (tasklist on Windows, pgrep on Linux) — write guard
       vdf.ts            #   vendored Valve VDF parse/stringify (lossless: values stay raw strings)
   preload/
     index.ts            # thin contextBridge -> ipcRenderer.invoke bridge
@@ -221,11 +231,19 @@ All `services/` modules now exist; this is the agreed layout.
   read-only. A frozen manifest with **no** backup is only reachable by external deletion: **Update
   aborts** rather than snapshot a fake as "genuine" — unblock first to get a writable genuine
   manifest a fresh freeze can re-snapshot.
+- **Unlocked `.acf` + matching `.acf.bak` = broken freeze** (`hasBrokenFreeze`): the lock was lost and
+  the contents may be a fake. **Block** and **Update** refuse, so the backup is never overwritten;
+  only **Unblock** is offered. Always test the lock with `isLocked()`, never the file mode.
+- **Unlocked `.acf` + `.acf.bak` with a different `LastUpdated` = stale backup** (`hasStaleBackup`):
+  Steam has reinstalled or updated the game since (uninstalling on Windows leaves the `.bak` behind).
+  Never restore it; the next **Block** replaces it. Steam changes `LastUpdated` only when an install
+  or update finishes, and our rewrite must keep leaving it alone.
 - Write `.acf` and `.acf.bak` **atomically** (temp file + `rename`) so a crash mid-write can't leave
   a truncated manifest.
 - **Unfreeze restores** the genuine manifest from `.acf.bak`, then clears read-only and removes the
   backup (so the next freeze re-snapshots a fresh original). Leaving a faked manifest in place
-  corrupts the install on Steam's next update — a corrupt/empty `.acf.bak` aborts the restore.
+  corrupts the install on Steam's next update — a corrupt/empty `.acf.bak` aborts the restore, and so
+  does a missing or unreadable `.acf` (the game may have been uninstalled since the UI last read it).
 - **Never** trigger Steam's "verify integrity" on a frozen game.
 
 ## Known issues

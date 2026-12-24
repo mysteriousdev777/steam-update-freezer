@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
 
-import type { AppManifest, ConfirmationSettings, ConfirmOptions } from '@/shared/types';
+import type { ConfirmationSettings, ConfirmOptions } from '@/shared/types';
 
 import { useAnalytics } from '@/renderer/hooks/useAnalytics';
 import { useConfirm } from '@/renderer/hooks/useConfirm';
 import { useFreezeManifest } from '@/renderer/hooks/useFreezeManifest';
+import type { WriteResult } from '@/renderer/hooks/useManifest';
 import { useRestoreManifest } from '@/renderer/hooks/useRestoreManifest';
 import { useUpdateManifest } from '@/renderer/hooks/useUpdateManifest';
 
@@ -14,10 +15,11 @@ type UseManifestActionsArgs = {
   steamPath: string;
   appId: string;
   isManifestReadonly: boolean | null;
+  hasBrokenFreeze: boolean;
   // True while a manifest read/refresh is in flight — gates actions so a late read can't
   // overwrite a just-written state (see canWrite).
   isReading: boolean;
-  applyWriteResult: (result: { manifest?: AppManifest; isReadonly: boolean }) => void;
+  applyWriteResult: (result: WriteResult) => void;
   confirmations: ConfirmationSettings;
 };
 
@@ -30,6 +32,7 @@ export const useManifestActions = ({
   steamPath,
   appId,
   isManifestReadonly,
+  hasBrokenFreeze,
   isReading,
   applyWriteResult,
   confirmations,
@@ -54,8 +57,9 @@ export const useManifestActions = ({
   // late-resolving read would otherwise clobber the post-write state with a stale disk snapshot.
   const canWrite = Boolean(steamPath && appId) && busyAction === null && !isReading;
   // Offer each toggle only when it would change the current state.
-  const canBlock = canWrite && isManifestReadonly === false;
-  const canUnblock = canWrite && isManifestReadonly === true;
+  // A broken freeze must be unblocked first: blocking would snapshot a possible fake as the original.
+  const canBlock = canWrite && isManifestReadonly === false && !hasBrokenFreeze;
+  const canUnblock = canWrite && (isManifestReadonly === true || hasBrokenFreeze);
   // Frozen-only: on an unfrozen game the honest freeze is Block, not a rewrite to the public build.
   const canUpdate = canWrite && isManifestReadonly === true;
 
@@ -105,8 +109,17 @@ export const useManifestActions = ({
       const result = await restoreManifest(steamPath, appId);
 
       if (result.ok) {
-        applyWriteResult({ manifest: result.manifest, isReadonly: result.isReadonly });
-        showSuccessToast('Original manifest restored — updates unblocked.');
+        applyWriteResult({
+          manifest: result.manifest,
+          isReadonly: result.isReadonly,
+          hasBrokenFreeze: result.hasBrokenFreeze,
+          hasStaleBackup: result.hasStaleBackup,
+        });
+        showSuccessToast(
+          result.isRestored
+            ? 'Original manifest restored — updates unblocked.'
+            : 'Updates unblocked — there was no backup to restore.',
+        );
       } else {
         showErrorToast(result.error.message);
       }

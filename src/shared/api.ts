@@ -3,6 +3,7 @@
 // consumes it). Type-only imports are erased at build time, so there is no runtime
 // coupling between the two bundles.
 import type {
+  AcfRestoreResult,
   AcfResult,
   AcfUpdateResult,
   AcfWriteResult,
@@ -39,8 +40,9 @@ export type FreezerApi = {
   updateManifest: (steamappsPath: string, appId: string) => Promise<AcfUpdateResult>;
 
   /** Unfreeze: restores the genuine manifest from `.acf.bak`, clears read-only, and drops the
-   * backup → fresh manifest, or a mapped error. Writes content, so Steam must be closed. */
-  restoreManifest: (steamappsPath: string, appId: string) => Promise<AcfResult>;
+   * backup → fresh manifest + whether there was anything to restore, or a mapped error. Writes
+   * content, so Steam must be closed. */
+  restoreManifest: (steamappsPath: string, appId: string) => Promise<AcfRestoreResult>;
 
   /** Reports whether a quit should be guarded with a confirmation — updates unblocked and the quit
    * confirmation enabled (the renderer combines both) — so main can intercept the window close. */
