@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
 
-import type { AppManifest, ConfirmationSettings, ConfirmOptions } from '@/shared/types';
+import type { ConfirmationSettings, ConfirmOptions } from '@/shared/types';
 
 import { useAnalytics } from '@/renderer/hooks/useAnalytics';
 import { useConfirm } from '@/renderer/hooks/useConfirm';
 import { useFreezeManifest } from '@/renderer/hooks/useFreezeManifest';
+import type { WriteResult } from '@/renderer/hooks/useManifest';
 import { useRestoreManifest } from '@/renderer/hooks/useRestoreManifest';
 import { useUpdateManifest } from '@/renderer/hooks/useUpdateManifest';
 
@@ -18,11 +19,7 @@ type UseManifestActionsArgs = {
   // True while a manifest read/refresh is in flight — gates actions so a late read can't
   // overwrite a just-written state (see canWrite).
   isReading: boolean;
-  applyWriteResult: (result: {
-    manifest?: AppManifest;
-    isReadonly: boolean;
-    hasBrokenFreeze?: boolean;
-  }) => void;
+  applyWriteResult: (result: WriteResult) => void;
   confirmations: ConfirmationSettings;
 };
 
@@ -116,8 +113,13 @@ export const useManifestActions = ({
           manifest: result.manifest,
           isReadonly: result.isReadonly,
           hasBrokenFreeze: result.hasBrokenFreeze,
+          hasStaleBackup: result.hasStaleBackup,
         });
-        showSuccessToast('Original manifest restored — updates unblocked.');
+        showSuccessToast(
+          result.isRestored
+            ? 'Original manifest restored — updates unblocked.'
+            : 'Updates unblocked — there was no backup to restore.',
+        );
       } else {
         showErrorToast(result.error.message);
       }

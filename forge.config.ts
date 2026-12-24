@@ -1,3 +1,6 @@
+import { copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
@@ -20,6 +23,20 @@ const config: ForgeConfig = {
     ...(process.platform === 'linux' && { name: 'SteamUpdateFreezer' }),
   },
   rebuildConfig: {},
+  hooks: {
+    // The Linux binary carries no icon. The window (main/index.ts) and the README's launcher entry
+    // use this file.
+    postPackage: async (_config, { platform, outputPaths }) => {
+      if (platform !== 'linux') return;
+
+      for (const outputPath of outputPaths) {
+        await copyFile(
+          './assets/metal_gamer_snowflake.png',
+          join(outputPath, 'resources', 'icon.png'),
+        );
+      }
+    },
+  },
   makers: [
     new MakerSquirrel({
       setupIcon: './assets/favicon.ico',

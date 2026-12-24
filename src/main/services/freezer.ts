@@ -1,12 +1,19 @@
 import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { AcfError, AcfResult, AcfUpdateResult, AcfWriteResult } from '@/shared/types';
+import type {
+  AcfError,
+  AcfRestoreResult,
+  AcfResult,
+  AcfUpdateResult,
+  AcfWriteResult,
+} from '@/shared/types';
 
 import {
-  hasBackup,
+  getBackupState,
   isParseableManifest,
   manifestFileName,
+  readBackupState,
   readBranch,
   readManifest,
 } from '@/main/services/acf';
@@ -113,7 +120,8 @@ export async function freezeManifest(
     };
   }
 
-  if (await hasBackup(file)) return brokenFreeze();
+  // A stale backup is fine: it's from an earlier install, and the snapshot below replaces it.
+  if ((await readBackupState(file, text)) === 'matching') return brokenFreeze();
 
   // Snapshot the genuine original before locking — no backup, no freeze.
   try {
@@ -137,7 +145,7 @@ export async function freezeManifest(
   return { ok: true, isReadonly: true };
 }
 
-// An unlocked `.acf` that still has a backup: the lock was lost, so its contents may be a fake.
+// An unlocked `.acf` that still has its backup: the lock was lost, so its contents may be a fake.
 // Snapshotting it would destroy the only genuine copy.
 function brokenFreeze(): { ok: false; error: AcfError } {
   return {
@@ -218,7 +226,8 @@ export async function updateManifest(
   }
 
   // A locked .acf is one we already froze, so its contents are a fake — backing it up would
-  // overwrite the genuine original. An unlocked .acf with no backup is genuine, safe to snapshot.
+  // overwrite the genuine original. An unlocked .acf with no backup (or a stale one) is safe to
+  // snapshot.
   let isAlreadyFrozen = false;
 
   try {
@@ -227,7 +236,7 @@ export async function updateManifest(
     // This shouldn't fail right after a successful read; treat as not-frozen if it does.
   }
 
-  if (!isAlreadyFrozen && (await hasBackup(file))) return brokenFreeze();
+  if (!isAlreadyFrozen && (await readBackupState(file, text)) === 'matching') return brokenFreeze();
 
   let root: { AppState?: Record<string, unknown> };
 
@@ -341,10 +350,14 @@ async function dropUnusedBackup(file: string, backup: string, genuine: string): 
  * Restoring the *true* installed version is what lets SteamPipe compute a correct delta on the
  * next update — leaving the faked manifest in place patches new chunks over old files and corrupts
  * the install. Writes content, so Steam must be closed. The backup is removed afterwards so the
- * next freeze re-snapshots a fresh original. With no backup it just unblocks (nothing to restore);
- * a corrupt/empty backup aborts rather than overwriting the live manifest with garbage.
+ * next freeze re-snapshots a fresh original. With no backup, or a stale one, it just unblocks
+ * (nothing to restore); a corrupt/empty backup aborts rather than overwriting the live manifest with
+ * garbage. A missing or unreadable live manifest aborts too: the game may have been uninstalled.
  */
-export async function restoreManifest(steamappsPath: string, appId: string): Promise<AcfResult> {
+export async function restoreManifest(
+  steamappsPath: string,
+  appId: string,
+): Promise<AcfRestoreResult> {
   if (await isSteamRunning()) {
     return {
       ok: false,
@@ -354,6 +367,18 @@ export async function restoreManifest(steamappsPath: string, appId: string): Pro
 
   const file = join(steamappsPath, manifestFileName(appId));
   const backup = `${file}.bak`;
+
+  // The UI may be outdated: since its last read, Steam could have updated, reinstalled or removed the
+  // game. Without seeing the live manifest there's no telling whether the backup is still its own.
+  let text: string;
+  let isFileLocked: boolean;
+
+  try {
+    text = await readFile(file, 'utf8');
+    isFileLocked = await isLocked(file);
+  } catch (err) {
+    return { ok: false, error: mapError(file, err) };
+  }
 
   let backupText: string | null = null;
 
@@ -369,7 +394,13 @@ export async function restoreManifest(steamappsPath: string, appId: string): Pro
     }
   }
 
-  if (backupText !== null) {
+  // Judge the very text we'd write, not a second read of the file. A locked manifest's backup is
+  // always its own.
+  const isStale =
+    backupText !== null && !isFileLocked && getBackupState(text, backupText) === 'stale';
+  const isRestorable = backupText !== null && !isStale;
+
+  if (backupText !== null && isRestorable) {
     // Never restore a truncated/garbage backup over a possibly-good manifest.
     if (!isParseableManifest(backupText)) {
       return {
@@ -382,8 +413,8 @@ export async function restoreManifest(steamappsPath: string, appId: string): Pro
     }
 
     try {
-      // writeFileAtomic replaces a locked .acf, and recreates it if the live file is
-      // missing/truncated; the restored manifest stays writable (unfrozen).
+      // writeFileAtomic replaces a locked or truncated .acf; the restored manifest stays writable
+      // (unfrozen).
       await writeFileAtomic(file, backupText);
     } catch (err) {
       // writeFileAtomic may have cleared read-only before failing at rename — re-lock so a failed
@@ -407,7 +438,9 @@ export async function restoreManifest(steamappsPath: string, appId: string): Pro
   }
 
   // Return the fresh on-disk state (genuine + writable) so the UI reflects the unfreeze.
-  return readManifest(steamappsPath, appId);
+  const read = await readManifest(steamappsPath, appId);
+
+  return read.ok ? { ...read, isRestored: isRestorable } : read;
 }
 
 // Tags a manifest read with whether the update actually rewrote the file (false = already current).

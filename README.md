@@ -62,10 +62,29 @@ sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox
 
 To check whether the sandbox is the cause, you can start the app with `--no-sandbox`. This turns off Chromium's process isolation, so don't use it permanently.
 
+<details>
+<summary><b>Optional: add the app to your app menu</b></summary>
+
+This also gives it a proper icon in the dock. Open a terminal in the extracted folder and run the commands below. If you move the folder later, run them again.
+
+```bash
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/steam-update-freezer.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Steam Update Freezer
+Exec=$PWD/SteamUpdateFreezer
+Icon=$PWD/resources/icon.png
+Categories=Utility;
+EOF
+```
+
+</details>
+
 **On Steam Deck:** the default user has no password. If you can't get past the password prompt, set one: in Desktop Mode, open Konsole and run `passwd`.
 
 > [!NOTE]
-> Steam is looked up in `~/.local/share/Steam` (native, incl. Bazzite), `~/.steam/steam`, and the Flatpak location (`~/.var/app/com.valvesoftware.Steam/.local/share/Steam`). "Steam is running" detection uses `pgrep -x steam`. The Linux build is new and less tested than the Windows one.
+> Steam is looked up in `~/.local/share/Steam` (native, incl. Bazzite), `~/.steam/steam`, and the Flatpak location (`~/.var/app/com.valvesoftware.Steam/.local/share/Steam`). "Steam is running" detection uses `pgrep -x steam`. The Linux build is new: tested on CachyOS and Ubuntu, but not yet on SteamOS or with Flatpak Steam.
 
 ### How to Use
 
@@ -104,7 +123,7 @@ At its core, the app works through two actions — **Block updates** and **Updat
 ## FAQ
 
 **Q: I blocked updates, but Steam still wants to update the game. What should I do?**  
-**A:** Close Steam and click **Update manifest** in the app. Blocking stops the download, but Steam still knows a newer version is out. After this step, it will treat the game as up to date, and you can play without downloading anything.
+**A:** Close Steam and click **Update manifest** in the app. Blocking stops the download, but Steam still knows a newer version is out. After this step, it will treat the game as up to date, and you can play without downloading anything. Steam may also show "Disk write error": that's just the block working, your drive is fine.
 
 **Q: Can my Steam account get banned or flagged by anti-cheat systems (VAC, EAC, BattlEye)?**  
 **A:** No. This utility only edits plain text configuration files (`.acf` manifests) in your Steam directory to pause downloads. It does not inject into game memory, modify game or Steam executables, or interfere with any anti-cheat systems.

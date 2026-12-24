@@ -3,8 +3,6 @@ import { useCallback, useState, type FC } from 'react';
 import { AlertCircle, Info, Lock, LockOpen, RefreshCw } from 'lucide-react';
 import { Toaster } from 'sonner';
 
-import type { AppManifest } from '@/shared/types';
-
 import { AppButton } from '@/renderer/components/AppButton';
 import { GameSelect } from '@/renderer/components/GameSelect';
 import { ManifestInfo } from '@/renderer/components/ManifestInfo';
@@ -14,7 +12,7 @@ import { TitleBar } from '@/renderer/components/TitleBar';
 import { useBrowseAcf } from '@/renderer/hooks/useBrowseAcf';
 import { useConfirmationSettings } from '@/renderer/hooks/useConfirmationSettings';
 import { useInstalledGames } from '@/renderer/hooks/useInstalledGames';
-import { useManifest } from '@/renderer/hooks/useManifest';
+import { useManifest, type WriteResult } from '@/renderer/hooks/useManifest';
 import { useManifestActions } from '@/renderer/hooks/useManifestActions';
 import { useQuitGuard } from '@/renderer/hooks/useQuitGuard';
 import { useSteamTarget } from '@/renderer/hooks/useSteamTarget';
@@ -47,8 +45,15 @@ export const App: FC = () => {
   const { steamPath, appId, target, selectGame, selectManual, readCurrent } = useSteamTarget(games);
   const browseAcf = useBrowseAcf(selectManual);
 
-  const { manifest, isReading, readError, isManifestReadonly, hasBrokenFreeze, applyWriteResult } =
-    useManifest(steamPath, appId, target);
+  const {
+    manifest,
+    isReading,
+    readError,
+    isManifestReadonly,
+    hasBrokenFreeze,
+    hasStaleBackup,
+    applyWriteResult,
+  } = useManifest(steamPath, appId, target);
 
   // The current target's title from the freshly read manifest — the picker shows it for a manual
   // pick (one the scan doesn't list). Guard on appId so a stale manifest from the previous target
@@ -57,7 +62,7 @@ export const App: FC = () => {
 
   // After a write, update the picker row's frozen flag alongside the manifest read state.
   const handleWriteResult = useCallback(
-    (result: { manifest?: AppManifest; isReadonly: boolean; hasBrokenFreeze?: boolean }) => {
+    (result: WriteResult) => {
       applyWriteResult(result);
       markGameReadonly(appId, result.isReadonly);
     },
@@ -165,8 +170,19 @@ export const App: FC = () => {
               <AlertCircle className="size-4 shrink-0" />
               <span>
                 This game was frozen, but its lock was lost, so Steam can update it. Unblock it to
-                restore the original manifest, then block it again. If Steam already updated the
-                game, verify its files in Steam after unblocking.
+                restore the original manifest, then block it again. If Steam already started an
+                update, verify the game's files in Steam after unblocking.
+              </span>
+            </div>
+          )}
+
+          {/* An update on top of a faked manifest can leave damaged files; a reinstall can't. */}
+          {hasStaleBackup && (
+            <div className="flex items-center gap-2 text-sm text-steam-muted">
+              <Info className="size-4 shrink-0" />
+              <span>
+                Steam updated or reinstalled this game after you froze it. If you didn't reinstall
+                it, verify its files in Steam before blocking updates again.
               </span>
             </div>
           )}
@@ -219,7 +235,7 @@ export const App: FC = () => {
             <div className="flex items-center gap-2 text-sm text-steam-muted">
               <Info className="size-4 shrink-0" />
               <span>
-                Steam still shows "Update" instead of "Play"? Close Steam and click Update manifest.
+                Steam won't let you play without updating? Close Steam and click Update manifest.
               </span>
             </div>
           )}

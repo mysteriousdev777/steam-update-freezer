@@ -25,7 +25,10 @@ diagrams show safety-relevant branches, not every line of code.
     (`chattr +i`, via a `pkexec` prompt) on Linux, where Steam can replace a merely read-only file.
     The elevated step re-checks that Steam is closed and otherwise aborts without changing anything;
     freezing on NTFS is refused, as the attribute may not be saved to disk there.
-  - _broken freeze_ — the `.acf` is unlocked but a usable `.acf.bak` remains: the lock was lost.
+  - _broken freeze_ — the `.acf` is unlocked but its own `.acf.bak` remains: the lock was lost.
+  - _stale backup_ — the `.acf` is unlocked and its `LastUpdated` differs from the one in `.acf.bak`:
+    Steam has reinstalled or updated the game since. The backup is never restored, and the next Block
+    replaces it.
 - **Core invariant:** _frozen ⇒ a genuine `.acf.bak` exists._ Both freeze paths (Block and
   Update) establish it; every writer refuses to snapshot a `.bak` from a frozen (possibly fake)
   `.acf`.
@@ -37,7 +40,7 @@ diagrams show safety-relevant branches, not every line of code.
 stateDiagram-v2
     direction TB
 
-    Unfrozen: Unfrozen — .acf writable / genuine, no .acf.bak
+    Unfrozen: Unfrozen — .acf writable / genuine, no .acf.bak (or a stale one)
     Frozen: Frozen — .acf read-only / fake, .acf.bak holds genuine
     Broken: Broken freeze — .acf unlocked / maybe fake, .acf.bak holds genuine
 
@@ -47,6 +50,7 @@ stateDiagram-v2
     Frozen --> Unfrozen: Unblock
     Frozen --> Broken: lock lost outside the app
     Broken --> Unfrozen: Unblock
+    Broken --> Unfrozen: Steam updates or reinstalls the game
 ```
 
 On the freeze edge, **Block** locks the current build as-is while **Update** also re-stamps the
@@ -74,10 +78,10 @@ flowchart TD
     Frozen -- No --> Parseable{"Is .acf a parseable<br>manifest?"}
 
     Parseable -- No --> AbortInvalid(["Abort: unreadable — cannot freeze"])
-    Parseable -- Yes --> Broken{"Usable .acf.bak<br>already there?"}
+    Parseable -- Yes --> Broken{"Matching .acf.bak<br>already there?<br><i>(same LastUpdated)</i>"}
 
     Broken -- Yes --> AbortBroken(["Abort: broken freeze — unblock first"])
-    Broken -- No --> Backup["Snapshot genuine .acf to .acf.bak<br><i>(atomic; no backup ⇒ no freeze)</i>"]
+    Broken -- No, or stale --> Backup["Snapshot genuine .acf to .acf.bak<br><i>(atomic; no backup ⇒ no freeze)</i>"]
 
     Backup --> BackupOk{"Backup<br>successful?"}
     BackupOk -- No --> AbortBackup(["Abort: backup failed — not freezing"])
@@ -100,18 +104,18 @@ flowchart TD
 
 Rewrite the `.acf` so Steam treats the install as current at the installed branch's latest
 build. Must handle both genuine and already-frozen manifests while **strictly preserving the
-genuine `.acf.bak`**: snapshot only a genuine (writable) manifest; when already frozen, keep the
-existing backup and refuse if it's missing or corrupt.
+genuine `.acf.bak`**: snapshot only a genuine (unlocked, no matching `.acf.bak`) manifest; when
+already frozen, keep the existing backup and refuse if it's missing or corrupt.
 
 ```mermaid
 flowchart TD
     Start([Start: Update]) --> CheckSteam{"Is Steam<br>running?"}
     CheckSteam -- Yes --> AbortSteam(["Abort: Steam must be closed"])
-    CheckSteam -- No --> ReadAcf["Read .acf<br><i>(note: read-only ⇒ frozen, writable ⇒ genuine)</i>"]
+    CheckSteam -- No --> ReadAcf["Read .acf<br><i>(note: locked ⇒ frozen; unlocked,<br>no matching .acf.bak ⇒ genuine)</i>"]
 
     ReadAcf --> ReadOk{"Read OK?"}
     ReadOk -- No --> AbortRead(["Abort: not-found / read error"])
-    ReadOk -- Yes --> Broken{"Unlocked with a<br>usable .acf.bak?"}
+    ReadOk -- Yes --> Broken{"Unlocked with a<br>matching .acf.bak?"}
     Broken -- Yes --> AbortBroken(["Abort: broken freeze — unblock first"])
     Broken -- No --> Parse["Parse VDF"]
 
@@ -139,7 +143,7 @@ flowchart TD
     Preserve --> Write
 
     Write["Write new manifest to .acf<br><i>(atomic; staged copy locked read-only<br>before rename; Linux: swap + chattr +i in one pkexec step)</i>"] --> WriteOk{"Write OK?"}
-    WriteOk -- No --> AbortWrite(["Abort: permission / write error"])
+    WriteOk -- No --> AbortWrite(["Was genuine: drop the new .acf.bak.<br>Was frozen: keep .acf locked. Then<br>Abort: permission / write error"])
     WriteOk -- Yes --> End([Success: re-faked & locked])
 
     classDef abort fill:#fee2e2,stroke:#ef4444,stroke-width:2px,color:#991b1b;
@@ -162,12 +166,19 @@ manifest with garbage.
 flowchart TD
     Start([Start: Unblock]) --> CheckSteam{"Is Steam<br>running?"}
     CheckSteam -- Yes --> AbortSteam(["Abort: Steam must be closed"])
-    CheckSteam -- No --> ReadBak["Read .acf.bak"]
+    CheckSteam -- No --> ReadAcf["Read .acf"]
+
+    ReadAcf --> ReadOk{"Read OK?"}
+    ReadOk -- No --> AbortAcf(["Abort: not-found / read error<br><i>(may have been uninstalled)</i>"])
+    ReadOk -- Yes --> ReadBak["Read .acf.bak"]
 
     ReadBak --> BakRead{"Read result?"}
     BakRead -- Read error --> AbortRead(["Abort: read error"])
     BakRead -- Missing (ENOENT) --> Unlock["Clear read-only on .acf<br><i>(plain unblock — nothing to restore)</i>"]
-    BakRead -- Present --> Parseable{"Is .acf.bak<br>parseable?"}
+    BakRead -- Present --> Stale{"Unlocked with a<br>stale .acf.bak?"}
+
+    Stale -- Yes --> Unlock
+    Stale -- No --> Parseable{"Is .acf.bak<br>parseable?"}
 
     Parseable -- No --> AbortInvalid(["Abort: backup empty/corrupt — not restoring"])
     Parseable -- Yes --> Restore["Restore genuine manifest: write .acf.bak into .acf<br><i>(atomic; stays writable / unfrozen)</i>"]
@@ -185,7 +196,7 @@ flowchart TD
     classDef success fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#166534;
     classDef action fill:#f3f4f6,stroke:#6b7280;
 
-    class AbortSteam,AbortRead,AbortInvalid,RelockAbort,AbortUnlock abort;
+    class AbortSteam,AbortAcf,AbortRead,AbortInvalid,RelockAbort,AbortUnlock abort;
     class End success;
-    class ReadBak,Unlock,Restore,DropBak action;
+    class ReadAcf,ReadBak,Unlock,Restore,DropBak action;
 ```

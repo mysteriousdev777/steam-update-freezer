@@ -231,14 +231,19 @@ All `services/` modules now exist; this is the agreed layout.
   read-only. A frozen manifest with **no** backup is only reachable by external deletion: **Update
   aborts** rather than snapshot a fake as "genuine" — unblock first to get a writable genuine
   manifest a fresh freeze can re-snapshot.
-- **Unlocked `.acf` + existing `.acf.bak` = broken freeze** (`hasBrokenFreeze`): the lock was lost and
+- **Unlocked `.acf` + matching `.acf.bak` = broken freeze** (`hasBrokenFreeze`): the lock was lost and
   the contents may be a fake. **Block** and **Update** refuse, so the backup is never overwritten;
   only **Unblock** is offered. Always test the lock with `isLocked()`, never the file mode.
+- **Unlocked `.acf` + `.acf.bak` with a different `LastUpdated` = stale backup** (`hasStaleBackup`):
+  Steam has reinstalled or updated the game since (uninstalling on Windows leaves the `.bak` behind).
+  Never restore it; the next **Block** replaces it. Steam changes `LastUpdated` only when an install
+  or update finishes, and our rewrite must keep leaving it alone.
 - Write `.acf` and `.acf.bak` **atomically** (temp file + `rename`) so a crash mid-write can't leave
   a truncated manifest.
 - **Unfreeze restores** the genuine manifest from `.acf.bak`, then clears read-only and removes the
   backup (so the next freeze re-snapshots a fresh original). Leaving a faked manifest in place
-  corrupts the install on Steam's next update — a corrupt/empty `.acf.bak` aborts the restore.
+  corrupts the install on Steam's next update — a corrupt/empty `.acf.bak` aborts the restore, and so
+  does a missing or unreadable `.acf` (the game may have been uninstalled since the UI last read it).
 - **Never** trigger Steam's "verify integrity" on a frozen game.
 
 ## Known issues

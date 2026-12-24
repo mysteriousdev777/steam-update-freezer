@@ -57,10 +57,17 @@ export type AcfError = { kind: AcfErrorKind; message: string };
 
 /**
  * Outcome of reading a manifest: the parsed fields + lock state, or a mapped error.
- * `hasBrokenFreeze`: unlocked but a backup remains — the lock was lost, contents may be a fake.
+ * `hasBrokenFreeze`: unlocked but its backup remains — the lock was lost, contents may be a fake.
+ * `hasStaleBackup`: unlocked, and the backup predates Steam's last install or update of the game.
  */
 export type AcfResult =
-  | { ok: true; manifest: AppManifest; isReadonly: boolean; hasBrokenFreeze: boolean }
+  | {
+      ok: true;
+      manifest: AppManifest;
+      isReadonly: boolean;
+      hasBrokenFreeze: boolean;
+      hasStaleBackup: boolean;
+    }
   | { ok: false; error: AcfError };
 
 /** Outcome of a manifest attribute change (read-only toggle): success, or a mapped error. */
@@ -73,6 +80,14 @@ export type AcfWriteResult = { ok: true; isReadonly: boolean } | { ok: false; er
  */
 export type AcfUpdateResult =
   | { ok: true; isChanged: boolean; manifest: AppManifest; isReadonly: boolean }
+  | { ok: false; error: AcfError };
+
+/**
+ * Outcome of the unfreeze: the fresh on-disk state plus whether the original was actually restored
+ * (`isRestored: false` = no backup to restore, only unlocked), or a mapped error.
+ */
+export type AcfRestoreResult =
+  | (Extract<AcfResult, { ok: true }> & { isRestored: boolean })
   | { ok: false; error: AcfError };
 
 /** Outcome of the manual "browse for a manifest file" picker. */

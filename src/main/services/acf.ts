@@ -77,23 +77,64 @@ export const readManifest = async (steamappsPath: string, appId: string): Promis
     return fail('invalid', `${file} has no "AppState" block.`);
   }
 
+  // A locked manifest is frozen, so its backup is in use by definition.
+  const backupState = isReadonly ? 'none' : await readBackupState(file, text);
+
   return {
     ok: true,
     isReadonly,
-    hasBrokenFreeze: !isReadonly && (await hasBackup(file)),
+    hasBrokenFreeze: backupState === 'matching',
+    hasStaleBackup: backupState === 'stale',
     manifest: toManifest(appState as Record<string, unknown>),
   };
 };
 
 /**
- * True when a usable `.acf.bak` sits next to the manifest; a corrupt one can't restore anything.
- * One that exists but can't be read counts as usable, so it's never overwritten.
+ * What the `.acf.bak` next to an *unlocked* manifest is worth:
+ * - `none` — missing, or corrupt and can't restore anything;
+ * - `matching` — the original of this very install, so the lock was lost;
+ * - `stale` — Steam has reinstalled or updated the game since, so it must not be restored.
  */
-export const hasBackup = async (file: string): Promise<boolean> => {
+export type BackupState = 'none' | 'matching' | 'stale';
+
+/**
+ * Compares `LastUpdated`: Steam changes it only when an install or update finishes (not when it
+ * re-saves the manifest or finds a patch), and our rewrite leaves it alone. With the field missing
+ * the backup counts as matching.
+ */
+export const getBackupState = (manifestText: string, backupText: string): BackupState => {
+  if (!isParseableManifest(backupText)) return 'none';
+
+  const current = readLastUpdated(manifestText);
+  const saved = readLastUpdated(backupText);
+
+  return current && saved && current !== saved ? 'stale' : 'matching';
+};
+
+/**
+ * Reads the backup and rates it. An unreadable one counts as matching, so Block and Update refuse
+ * instead of overwriting it. Don't use this to decide on a restore, where matching means "go ahead":
+ * read the backup once and pass that text to getBackupState.
+ */
+export const readBackupState = async (file: string, manifestText: string): Promise<BackupState> => {
+  let backupText: string;
+
   try {
-    return isParseableManifest(await readFile(`${file}.bak`, 'utf8'));
+    backupText = await readFile(`${file}.bak`, 'utf8');
   } catch (err) {
-    return (err as NodeJS.ErrnoException).code !== 'ENOENT';
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'none' : 'matching';
+  }
+
+  return getBackupState(manifestText, backupText);
+};
+
+const readLastUpdated = (text: string): string | undefined => {
+  try {
+    const root = parseVdf(text) as { AppState?: Record<string, unknown> };
+
+    return nonEmpty(root.AppState?.LastUpdated);
+  } catch {
+    return undefined;
   }
 };
 
