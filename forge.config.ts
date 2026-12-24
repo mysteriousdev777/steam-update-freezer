@@ -15,6 +15,9 @@ const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
     icon: './assets/favicon',
+    // Names the Linux folder, binary and zip. Without it they get productName, whose spaces break
+    // Electron's SUID sandbox helper (electron/electron#44414). Windows keeps productName.
+    ...(process.platform === 'linux' && { name: 'SteamUpdateFreezer' }),
   },
   rebuildConfig: {},
   makers: [

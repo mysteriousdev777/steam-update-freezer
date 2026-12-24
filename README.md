@@ -51,11 +51,21 @@ For many players, this is incredibly frustrating:
 > Because this app is open-source and not signed with a (costly) commercial certificate, **Windows SmartScreen** may show a *"Windows protected your PC"* warning the first time you run the installer. This is expected for indie apps. To continue, click **More info** → **Run anyway**. This is a one-time prompt — once installed, the app launches normally with no further warnings.
 
 ### Installation (Linux)
-1. Download the Linux zip (`Steam Update Freezer-linux-x64-<version>.zip`) from the [Releases](../../releases) page.
-2. Extract it and run the `Steam Update Freezer` binary inside.
+1. Download the Linux zip (`SteamUpdateFreezer-linux-x64-<version>.zip`) from the [Releases](../../releases) page.
+2. Extract it to a path without spaces and run `SteamUpdateFreezer` inside.
+
+**If the app fails to start with a sandbox error:** Ubuntu 24.04 and some other distros restrict the user namespaces that the Electron sandbox needs. Open a terminal in the extracted folder and run this once:
+
+```bash
+sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox
+```
+
+To check whether the sandbox is the cause, you can start the app with `--no-sandbox`. This turns off Chromium's process isolation, so don't use it permanently.
+
+**On Steam Deck:** the default user has no password. If you can't get past the password prompt, set one: in Desktop Mode, open Konsole and run `passwd`.
 
 > [!NOTE]
-> Steam is looked up in `~/.local/share/Steam` (native, incl. Bazzite), `~/.steam/steam`, and the Flatpak location (`~/.var/app/com.valvesoftware.Steam/.local/share/Steam`). "Steam is running" detection uses `pgrep -x steam`. If the app fails to start because of the Electron sandbox (the `chrome-sandbox` helper isn't setuid on some immutable distros), launch it with `--no-sandbox`. The Linux build is new and less tested than the Windows one.
+> Steam is looked up in `~/.local/share/Steam` (native, incl. Bazzite), `~/.steam/steam`, and the Flatpak location (`~/.var/app/com.valvesoftware.Steam/.local/share/Steam`). "Steam is running" detection uses `pgrep -x steam`. The Linux build is new and less tested than the Windows one.
 
 ### How to Use
 
